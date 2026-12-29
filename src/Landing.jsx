@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
 import { matchesAll, safeUrl } from "./text.js";
+import { openGroups } from "./groups.js";
 import { invitedRace, rememberRace, raceUrl, shareLink } from "./link.js";
 import { Backdrop, FONT, ACCENT, T1, T2, T3, LINE, EDGE, glass, input, primary, secondary, eyebrow, bigNumber, OutArrow, TypeChips, RACE_TYPES } from "./theme.jsx";
 
@@ -91,8 +92,9 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
     let gone = false;
     supabase.rpc("public_overview").then(({ data }) => {
       if (gone) return;
-      setRaces((data && data.races) || []);
-      if (data) { onRunners(data.runners); onRaces(data.races || []); }
+      const list = openGroups((data && data.races) || []);
+      setRaces(list);
+      if (data) { onRunners(data.runners); onRaces(list); }
       onDone();
     }, () => { if (!gone) { setRaces([]); onDone(); } });
     return () => { gone = true; };
@@ -164,7 +166,7 @@ export default function Landing({ onGetStarted: start }) {
   const [sharedId] = useState(invitedRace);
   const [turn, setTurn] = useState(0);
   const [loaded, setLoaded] = useState(false);
-  const invited = races.find((r) => r.id === sharedId);
+  const invited = races.find((r) => r.ids.includes(sharedId));
   const teasers = pickTeasers(races);
   const teaser = invited || teasers[turn % teasers.length] || races[0];
   const wrap = { maxWidth: 1040, margin: "0 auto", padding: "0 20px", boxSizing: "border-box" };

@@ -3,6 +3,7 @@ import { supabase, fetchAll } from "./supabase.js";
 import ShareSeason, { ShareOne } from "./ShareSeason.jsx";
 import { capitalize, capitalizeName, matchesAll, safeUrl, raceKey, findKnownRace } from "./text.js";
 import { raceResults } from "./results.js";
+import { raceGroups, distanceText, distanceKm, findDistance, cleanDistance } from "./groups.js";
 import { buildNews } from "./news.js";
 import { suggestRaces } from "./suggest.js";
 import { racePath, raceUrl, sharedRace, clearSharedRace } from "./link.js";
@@ -84,13 +85,6 @@ const getDistanceCategory = (dist) => {
   return null;
 };
 
-const distanceKm = (dist) => {
-  const d = (dist || "").toLowerCase().replace(/(\d)\s(?=\d{3}\b)/g, "$1").replace(",", ".").trim();
-  if (d === "halvmaraton") return 21.0975;
-  if (d === "maraton") return 42.195;
-  const m = d.match(/^(\d+(?:\.\d+)?)\s*(km|m)$/);
-  return m ? Number(m[1]) / (m[2] === "m" ? 1000 : 1) : null;
-};
 // Fart per km. Bare når tid og distanse gir et troverdig tempo.
 const paceOf = (result, dist) => {
   const secs = parseGoalSeconds(result), km = distanceKm(dist);
@@ -268,6 +262,10 @@ export default function Main({ session }) {
   const [eventFilter, setEventFilter] = useState("");
   const [allYears, setAllYears] = useState(false);
   const [shareId, setShareId] = useState(null);
+  const [distFilter, setDistFilter] = useState("");
+  const [choosingDist, setChoosingDist] = useState(false);
+  const [otherDist, setOtherDist] = useState(null);
+  const [distPicked, setDistPicked] = useState(false);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const navIdx = useRef(0);
   const sharedId = useRef(null);
@@ -477,6 +475,33 @@ export default function Main({ session }) {
         toast("Lagt til! Du kan sette tidsmål under Profil.", 3500);
       }
     }
+  };
+
+  // Velg distanse på et løp, eller bytt den man har. Et tidsmål gjelder bare distansen det ble satt for.
+  var chooseDistance = async function(race, own) {
+    if (own && own.race_id === race.id) { setChoosingDist(false); return; }
+    if (!own) await addRaceToMyList(race.id);
+    else {
+      if (own.allow_guesses) await toggleAllowGuesses(own.id, true);
+      if (failed(await supabase.from("entries").update({ race_id: race.id, goal: "", event: null }).eq("id", own.id))) return;
+      setEntries(function(prev) { return prev.map(function(e) { return e.id === own.id ? { ...e, race_id: race.id, goal: "", event: null } : e; }); });
+      toast("Byttet til " + displayDistance(race.distance));
+    }
+    setChoosingDist(false); setOtherDist(null); setDistFilter("");
+  };
+  var addDistance = async function(group, own) {
+    if (savingRace) return;
+    var dist = cleanDistance(otherDist);
+    if (!dist) { toast("Skriv distansen som for eksempel 15 km", 3500); return; }
+    var found = findDistance(group, dist);
+    if (found) { chooseDistance(found.race, own); return; }
+    var m = group.main;
+    setSavingRace(true);
+    var res = await supabase.from("races").insert({ name: m.name, location: m.location, date: m.date, distance: dist, country: m.country || "", user_created: true, type: m.type || null, website: m.website || null }).select().single();
+    setSavingRace(false);
+    if (failed(res)) return;
+    setRaces(function(prev) { return [...prev, res.data].sort(function(a, b) { return a.date.localeCompare(b.date); }); });
+    chooseDistance(res.data, own);
   };
 
   var toggleEvent = async function(entry, name) {
@@ -742,7 +767,7 @@ export default function Main({ session }) {
       setSelectedProfile(state.pid ? profiles.find(function(p) { return p.id === state.pid; }) || null : null);
       setSelectedRace(state.race ? state.race : state.rid ? races.find(function(r) { return r.id === state.rid; }) || null : null);
       setGlobalSearch(""); setShowSettings(false); setShowAllRaces(false); setShowFollowing(false); setShowAddRace(false);
-      setRaceSortByTime(false); setTempoFilter(null); setFylkeFilter(null); setEtappeFilter(null); setEventFilter(""); setAllYears(false);
+      setRaceSortByTime(false); setTempoFilter(null); setFylkeFilter(null); setEtappeFilter(null); setEventFilter(""); setAllYears(false); setDistFilter(""); setChoosingDist(false); setOtherDist(null);
       setShowReport(false); setReportSent(false); setReportCategory(""); setReportComment("");
     });
   };
@@ -795,6 +820,10 @@ export default function Main({ session }) {
       return byName(a) - byName(b) || byFollow(a) - byFollow(b) || fullName(a).localeCompare(fullName(b), "nb");
     });
   };
+  // ── Ett løp, flere distanser ──
+  var groupOf = function(race) { return raceGroups(races).get(race.id) || { id: race.id, main: race, ids: [race.id], races: [race], distances: [{ label: race.distance, race: race, ids: [race.id] }] }; };
+  var grouped = function(list) { var seen = []; return list.map(function(x) { return groupOf(x).main; }).filter(function(x) { return !seen.includes(x.id) && seen.push(x.id); }); };
+  var sameRace = function(a, b) { return !!a && !!b && groupOf(a).id === groupOf(b).id; };
   var racesOf = function(pid) { return entries.filter(function(e) { return e.user_id === pid; }).map(function(e) { return races.find(function(r) { return r.id === e.race_id; }); }).filter(Boolean); };
   var personLine = function(p) {
     if (p.is_private && p.id !== userId) return [p.city, "privat konto"].filter(Boolean).join(" · ");
@@ -805,7 +834,7 @@ export default function Main({ session }) {
     var mine = myEntries.map(function(e) { return e.race_id; });
     return openPeople.filter(function(p) { return !followingIds.includes(p.id); }).map(function(p) {
       var theirs = racesOf(p.id);
-      var shared = theirs.filter(function(r) { return mine.includes(r.id); });
+      var shared = grouped(theirs.filter(function(r) { return groupOf(r).ids.some(function(id) { return mine.includes(id); }); }));
       var ahead = shared.filter(function(r) { return r.date >= today; }).sort(function(a, b) { return a.date.localeCompare(b.date); });
       var sameFylke = p.city && p.city === profile.city;
       var score = ahead.length * 5 + (shared.length - ahead.length) * 2 + (sameFylke ? 1 : 0);
@@ -836,8 +865,8 @@ export default function Main({ session }) {
   var findKnown = function(q) {
     return knownRaces.filter(function(k) { return matchesAll(q, k.name + " " + (k.location || "")) && !races.some(function(r) { return r.date >= today && findKnownRace(r, [k]); }); }).slice(0, 5);
   };
-  var filteredRaces = findRaces(searchQuery).slice(0, 20);
-  var getSuggestions = function(name) { if (!name || name.length < 4) return []; return races.filter(function(r) { return fuzzyMatch(name, r.name) && !myEntries.some(function(e) { return e.race_id === r.id; }); }).slice(0, 3); };
+  var filteredRaces = grouped(findRaces(searchQuery)).slice(0, 20);
+  var getSuggestions = function(name) { if (!name || name.length < 4) return []; return grouped(races.filter(function(r) { return fuzzyMatch(name, r.name) && !groupOf(r).ids.some(function(id) { return myEntries.some(function(e) { return e.race_id === id; }); }); })).slice(0, 3); };
 
   var getRaceSuggestions = function() {
     // Andre med omtrent samme tidsmål som deg på samme distanse
@@ -900,11 +929,12 @@ export default function Main({ session }) {
 
   var getNextSharedRace = function() {
     var shared = [];
-    races.filter(function(r) { return r.date >= today; }).forEach(function(race) {
-      var re = entries.filter(function(e) { return e.race_id === race.id; });
+    grouped(races.filter(function(r) { return r.date >= today; })).forEach(function(race) {
+      var ids = groupOf(race).ids;
+      var re = entries.filter(function(e) { return ids.includes(e.race_id); });
       var meIn = re.some(function(e) { return e.user_id === userId; });
       var friends = re.filter(function(e) { return followingIds.includes(e.user_id); }).map(function(e) { return profiles.find(function(p) { return p.id === e.user_id; }); }).filter(Boolean);
-      if (meIn && friends.length > 0) shared.push({ race: race, friends: friends, days: daysUntil(race.date) });
+      if (meIn && friends.length > 0) shared.push({ race: races.find(function(x) { return x.id === re.find(function(e) { return e.user_id === userId; }).race_id; }), friends: friends, days: daysUntil(race.date) });
     });
     shared.sort(function(a, b) { return a.days - b.days; });
     return shared[0] || null;
@@ -1002,7 +1032,7 @@ export default function Main({ session }) {
     var q = globalSearch.trim();
     if (!q) return null;
     var mu = findPeople(q);
-    var mr = findRaces(q);
+    var mr = grouped(findRaces(q));
     var mk = findKnown(q);
     var head = { padding: "10px 14px 6px", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "1px", color: T2 };
     var more = { padding: "11px 14px", fontSize: 13, color: ACCENT, cursor: "pointer", fontWeight: 600 };
@@ -1016,7 +1046,7 @@ export default function Main({ session }) {
         </div>}
         {mr.length > 0 && <div>
           <div style={head}>Løp</div>
-          {mr.slice(0, 8).map(function(race) { return <div key={race.id} onClick={function() { openRace(race.id); }} style={{ padding: "10px 14px", cursor: "pointer", borderBottom: "1px solid " + LINE, opacity: race.date < today ? 0.6 : 1 }}><div style={{ fontWeight: 600, fontSize: 14 }}>{race.name}</div><div style={{ fontSize: 11, color: T2 }}>{raceLocation(race)} · {displayDistance(race.distance)} · {formatDate(race.date)}</div></div>; })}
+          {mr.slice(0, 8).map(function(race) { return <div key={race.id} onClick={function() { openRace(race.id); }} style={{ padding: "10px 14px", cursor: "pointer", borderBottom: "1px solid " + LINE, opacity: race.date < today ? 0.6 : 1 }}><div style={{ fontWeight: 600, fontSize: 14 }}>{race.name}</div><div style={{ fontSize: 11, color: T2 }}>{raceLocation(race)} · {distanceText(groupOf(race))} · {formatDate(race.date)}</div></div>; })}
         </div>}
         {mk.length > 0 && <div>
           <div style={head}>Kjente løp uten dato ennå</div>
@@ -1051,14 +1081,15 @@ export default function Main({ session }) {
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 600, fontSize: 15, letterSpacing: "-0.2px", ...oneLine }}>{race.name}</div>
-          <div style={{ fontSize: 12, color: T2, marginTop: 2, ...oneLine }}>{sub || [raceLocation(race), displayDistance(race.distance), inOut(race), Number(d[0]) !== new Date().getFullYear() ? d[0] : ""].filter(Boolean).join(" · ")}</div>
+          <div style={{ fontSize: 12, color: T2, marginTop: 2, ...oneLine }}>{sub || [raceLocation(race), groupOf(race).distances.length > 1 ? distanceText(groupOf(race)) : displayDistance(race.distance), inOut(race), Number(d[0]) !== new Date().getFullYear() ? d[0] : ""].filter(Boolean).join(" · ")}</div>
         </div>
         {right}
       </div>
     );
   };
   var countLabel = function(n) { return <span style={{ flexShrink: 0, textAlign: "right" }}><span style={{ ...bigNumber, fontSize: 21 }}>{n}</span><span style={{ fontSize: 11, color: T2, marginLeft: 4 }}>påmeldt</span></span>; };
-  var entriesOf = function(raceId) { return entries.filter(function(e) { return e.race_id === raceId; }); };
+  // Alle på løpet, uansett distanse. Hver løper telles én gang.
+  var entriesOf = function(raceId) { var ids = groupOf({ id: raceId }).ids, seen = []; return entries.filter(function(e) { return ids.includes(e.race_id) && !seen.includes(e.user_id) && seen.push(e.user_id); }); };
   var friendsIn = function(raceId) { return entriesOf(raceId).filter(function(e) { return e.user_id === userId || followingIds.includes(e.user_id); }).map(function(e) { return profiles.find(function(p) { return p.id === e.user_id; }); }).filter(Boolean); };
   var countdownPanel = function(race, title, goal, ps, note, cls) {
     var days = daysUntil(race.date);
@@ -1170,20 +1201,20 @@ export default function Main({ session }) {
       <main key={fadeKey} className={"page" + (view === "races" ? " wide" : "")} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} onClick={clearSearch}>
         {/* ═══ LØP ═══ */}
         {view === "races" && (function() {
-          var ahead = races.filter(function(x) { return x.date >= today; });
-          var hasRaces = myEntries.some(function(e) { return ahead.some(function(x) { return x.id === e.race_id; }); });
+          var ahead = grouped(races.filter(function(x) { return x.date >= today; }));
+          var hasRaces = myEntries.some(function(e) { return races.some(function(x) { return x.id === e.race_id && x.date >= today; }); });
           var ranked = ahead.map(function(x) { return { race: x, total: entriesOf(x.id).length }; }).sort(function(a, b) { return b.total - a.total; });
           var starters = hasRaces ? [] : ranked.filter(function(x) { return x.total >= 3; }).slice(0, 4);
           var showHero = hero && !hero.isPopular;
           var heroGoal = showHero && hero.isOwn ? (myEntries.find(function(e) { return e.race_id === hero.race.id; }) || {}).goal : "";
           var heroFriends = showHero ? friendsIn(hero.race.id).filter(function(p) { return p.id !== userId; }) : [];
           var others = function(id) { return friendsIn(id).filter(function(p) { return p.id !== userId; }); };
-          var following = ahead.filter(function(x) { return others(x.id).length > 0 && !(showHero && x.id === hero.race.id); });
+          var following = ahead.filter(function(x) { return others(x.id).length > 0 && !(showHero && sameRace(x, hero.race)); });
           var popular = ranked.filter(function(x) { return x.total >= 2; }).slice(0, 3);
           var knownPeople = getPeopleSuggestions().slice(0, 3);
           var top = popularIds.map(function(id) { return profiles.find(function(p) { return p.id === id; }); }).filter(Boolean);
           var sug = getRaceSuggestions();
-          var upcoming = ahead.filter(function(x) { return !(showHero && x.id === hero.race.id); });
+          var upcoming = ahead.filter(function(x) { return !(showHero && sameRace(x, hero.race)); });
           var types = RACE_TYPES.filter(function(t) { return upcoming.some(function(x) { return x.type === t[0]; }); });
           var matching = typeFilter ? upcoming.filter(function(x) { return x.type === typeFilter; }) : upcoming;
           var other = matching.slice(0, aheadLimit);
@@ -1230,7 +1261,7 @@ export default function Main({ session }) {
               <div className="cols">
                 <div className="col">
                   {starters.length > 0 && panel("Mange skal hit", null, <div>{starters.map(function(x, i) {
-                    return raceRow(x.race, <button onClick={function(e) { e.stopPropagation(); addRaceToMyList(x.race.id); }} aria-label={"Legg til " + x.race.name} style={pill(false, true)}>Legg til</button>, raceLocation(x.race) + " · " + x.total + " påmeldt", i === starters.length - 1);
+                    return raceRow(x.race, <button onClick={function(e) { e.stopPropagation(); if (groupOf(x.race).distances.length > 1) openRace(x.race.id); else addRaceToMyList(x.race.id); }} aria-label={"Legg til " + x.race.name} style={pill(false, true)}>Legg til</button>, raceLocation(x.race) + " · " + x.total + " påmeldt", i === starters.length - 1);
                   })}</div>, "o1")}
                   {showHero && countdownPanel(hero.race, hero.isOwn ? "Neste løp" : "Neste blant dem du følger", heroGoal, heroFriends, entriesOf(hero.race.id).length + " påmeldt" + (heroFriends.length ? " · " + heroFriends.length + " du følger" : ""), "o1")}
                   {upcoming.length > 0 && panel("Kommende løp", null, <div>
@@ -1268,7 +1299,7 @@ export default function Main({ session }) {
 
         {/* ═══ OVERSIKT ═══ */}
         {view === "feed" && (function() {
-          var list = races.filter(function(x) { return x.date >= today && friendsIn(x.id).length > 0; });
+          var list = grouped(races.filter(function(x) { return x.date >= today && friendsIn(x.id).length > 0; }));
           var months = [];
           list.forEach(function(x) { var k = x.date.slice(0, 7); if (!months.includes(k)) months.push(k); });
           var full = ["Januar","Februar","Mars","April","Mai","Juni","Juli","August","September","Oktober","November","Desember"];
@@ -1289,7 +1320,8 @@ export default function Main({ session }) {
                       <div key={x.id} style={{ borderBottom: i === inMonth.length - 1 ? "none" : "1px solid " + LINE, paddingBottom: 8 }}>
                         {raceRow(x, <span aria-hidden="true" style={{ color: T3 }}>›</span>, null, true)}
                         <div style={{ paddingLeft: 48 }}>{friendsIn(x.id).map(function(p) {
-                          var goal = (entries.find(function(e) { return e.race_id === x.id && e.user_id === p.id; }) || {}).goal;
+                          var theirs = entries.filter(function(e) { return groupOf(x).ids.includes(e.race_id) && e.user_id === p.id; });
+                          var goal = [groupOf(x).distances.length > 1 ? theirs.map(function(e) { return displayDistance(races.find(function(r) { return r.id === e.race_id; }).distance); }).join(" og ") : "", theirs.map(function(e) { return e.goal; }).filter(Boolean).join(" og ")].filter(Boolean).join(" · ");
                           return <div key={p.id} style={{ padding: "4px 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}><span onClick={function() { openProfile(p); }} style={{ fontSize: 13, color: T2, cursor: "pointer" }}>{p.id === userId ? "Du" : fullName(p)}</span>{goal && <span style={{ fontSize: 12, fontWeight: 500, color: ACCENT }}>{goal}</span>}</div>;
                         })}</div>
                       </div>
@@ -1522,8 +1554,8 @@ export default function Main({ session }) {
                       <div style={{ marginTop: 8 }}>
                         {filteredRaces.length === 0 && findKnown(searchQuery).length === 0 && <div style={{ fontSize: 13, color: T2, padding: "8px 0" }}>Ingen treff. Du kan legge det til selv under.</div>}
                         {filteredRaces.map(function(race) {
-                          var already = myEntries.some(function(e) { return e.race_id === race.id; });
-                          return <div key={race.id} onClick={function() { if (!already) setSelectedExisting(race); }} style={{ padding: "12px 0", borderBottom: "1px solid " + LINE, cursor: already ? "default" : "pointer", opacity: already ? 0.35 : 1 }}><div style={{ fontWeight: 600, fontSize: 14 }}>{race.name} {already && <span style={{ fontWeight: 400, fontSize: 11, color: T3 }}>(allerede lagt til)</span>}</div><div style={{ fontSize: 11, color: T2 }}>{raceLocation(race)} · {displayDistance(race.distance)} · {formatDate(race.date)}</div></div>;
+                          var grp = groupOf(race), already = myEntries.some(function(e) { return grp.ids.includes(e.race_id); });
+                          return <div key={race.id} onClick={function() { if (!already) { setSelectedExisting(race); setDistPicked(grp.distances.length < 2); } }} style={{ padding: "12px 0", borderBottom: "1px solid " + LINE, cursor: already ? "default" : "pointer", opacity: already ? 0.35 : 1 }}><div style={{ fontWeight: 600, fontSize: 14 }}>{race.name} {already && <span style={{ fontWeight: 400, fontSize: 11, color: T3 }}>(allerede lagt til)</span>}</div><div style={{ fontSize: 11, color: T2 }}>{raceLocation(race)} · {distanceText(grp)} · {formatDate(race.date)}</div></div>;
                         })}
                         {findKnown(searchQuery).length > 0 && <div style={{ fontSize: 11, fontWeight: 600, color: T2, padding: "14px 0 2px" }}>Kjente løp uten dato ennå</div>}
                         {findKnown(searchQuery).map(function(k) { return knownRow(k, function() { pickKnownRace(k); }, "12px 0"); })}
@@ -1538,10 +1570,17 @@ export default function Main({ session }) {
                 {selectedExisting && (
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{selectedExisting.name}</div>
-                    <div style={{ fontSize: 12, color: T2, marginBottom: 14 }}>{raceLocation(selectedExisting)} · {displayDistance(selectedExisting.distance)} · {formatDate(selectedExisting.date)}</div>
+                    <div style={{ fontSize: 12, color: T2, marginBottom: 14 }}>{[raceLocation(selectedExisting), groupOf(selectedExisting).distances.length > 1 ? "" : displayDistance(selectedExisting.distance), formatDate(selectedExisting.date)].filter(Boolean).join(" · ")}</div>
+                    {!isMeet(selectedExisting) && <div style={{ marginBottom: 16 }}>
+                      <label style={lS}>Distanse</label>
+                      <div role="group" aria-label="Distanse" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                        {groupOf(selectedExisting).distances.map(function(d) { return <Chip key={d.label} on={distPicked && d.ids.includes(selectedExisting.id)} onClick={function() { setSelectedExisting(d.race); setDistPicked(true); }}>{displayDistance(d.label)}</Chip>; })}
+                        <Chip on={false} onClick={function() { var m = groupOf(selectedExisting).main; setSelectedExisting(null); setManualMode(true); setNewRace({ ...EMPTY_RACE, name: m.name, location: m.location || "", date: m.date, country: m.country || "", type: m.type || "vei", website: m.website || "", indoor: !!m.indoor }); }}>Annen</Chip>
+                      </div>
+                    </div>}
                     {isMeet(selectedExisting) ? <div style={{ fontSize: 13, color: T2 }}>Du velger øvelser når stevnet er lagt til.</div> : <TP h={goalForExisting.h} m={goalForExisting.m} s={goalForExisting.s} onH={function(v) { setGoalForExisting({ ...goalForExisting, h: v }); }} onM={function(v) { setGoalForExisting({ ...goalForExisting, m: v }); }} onS={function(v) { setGoalForExisting({ ...goalForExisting, s: v }); }} />}
                     <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-                      <button onClick={addExistingRace} style={{ ...pill(false, true), fontSize: 13, padding: "9px 24px" }}>Legg til</button>
+                      <button onClick={addExistingRace} disabled={!distPicked} style={{ ...pill(false, true), fontSize: 13, padding: "9px 24px", opacity: distPicked ? 1 : 0.4 }}>{distPicked ? "Legg til" : "Velg distanse"}</button>
                       <button onClick={function() { setSelectedExisting(null); setGoalForExisting({ h: 0, m: 0, s: 0 }); }} style={pill(false, false)}>Tilbake</button>
                     </div>
                   </div>
@@ -1556,7 +1595,7 @@ export default function Main({ session }) {
                         {getSuggestions(newRace.name).length > 0 && (
                           <div style={{ background: "rgba(255,255,255,0.06)", border: "1px solid " + LINE, borderRadius: 10, padding: "12px 14px", marginTop: 8 }}>
                             <div style={{ fontSize: 12, color: T2, marginBottom: 6 }}>Mente du?</div>
-                            {getSuggestions(newRace.name).map(function(r) { return <div key={r.id} onClick={function() { setManualMode(false); setSelectedExisting(r); setNewRace(EMPTY_RACE); }} style={{ padding: "6px 0", cursor: "pointer", fontSize: 14 }}><span style={{ fontWeight: 600 }}>{r.name}</span><span style={{ fontSize: 12, color: T2 }}> — {raceLocation(r)} · {formatDate(r.date)}</span></div>; })}
+                            {getSuggestions(newRace.name).map(function(r) { return <div key={r.id} onClick={function() { setManualMode(false); setSelectedExisting(r); setDistPicked(groupOf(r).distances.length < 2); setNewRace(EMPTY_RACE); }} style={{ padding: "6px 0", cursor: "pointer", fontSize: 14 }}><span style={{ fontWeight: 600 }}>{r.name}</span><span style={{ fontSize: 12, color: T2 }}> — {raceLocation(r)} · {formatDate(r.date)}</span></div>; })}
                           </div>
                         )}
                         {(function() {
@@ -1863,25 +1902,52 @@ export default function Main({ session }) {
         ); })()}
 
         {/* ═══ RACE DETAIL ═══ */}
-        {view === "race" && selectedRace && (
+        {view === "race" && selectedRace && (function() {
+          var grp = groupOf(selectedRace), many = grp.distances.length > 1;
+          var picked = many && distFilter ? grp.distances.find(function(d) { return d.label === distFilter; }) : null;
+          var scope = picked ? picked.ids : grp.ids;
+          var inScope = entries.filter(function(e) { return scope.includes(e.race_id); });
+          var distOf = function(entry) { var d = grp.distances.find(function(x) { return x.ids.includes(entry.race_id); }); return d ? displayDistance(d.label) : ""; };
+          // Tempogrupper gir bare mening når alle løper like langt
+          var labels = inScope.map(distOf).filter(function(x, i, l) { return l.indexOf(x) === i; });
+          var scopeDistance = labels.length === 1 ? labels[0] : labels.length ? null : selectedRace.distance;
+          var ownEntries = myEntries.filter(function(e) { return grp.ids.includes(e.race_id); });
+          return (
           <div style={{ padding: "28px 0 20px" }}>
-            <h1 style={{ fontSize: "clamp(29px, 8.2vw, 38px)", fontWeight: 500, margin: "0 0 10px", letterSpacing: "-0.035em", lineHeight: 1.12 }}>{selectedRace.name}</h1>
-            <div style={{ fontSize: 14, color: T2, marginBottom: 8 }}>{raceLocation(selectedRace)} · {displayDistance(selectedRace.distance)} · {selectedRace.end_date && selectedRace.end_date > selectedRace.date ? formatSpan(selectedRace.date, selectedRace.end_date) : formatDate(selectedRace.date)}</div>
+            <h1 style={{ fontSize: "clamp(29px, 8.2vw, 38px)", fontWeight: 500, margin: "0 0 10px", letterSpacing: "-0.035em", lineHeight: 1.12 }}>{grp.main.name}</h1>
+            <div style={{ fontSize: 14, color: T2, marginBottom: 8 }}>{raceLocation(selectedRace)} · {many ? distanceText(grp) : displayDistance(selectedRace.distance)} · {selectedRace.end_date && selectedRace.end_date > selectedRace.date ? formatSpan(selectedRace.date, selectedRace.end_date) : formatDate(selectedRace.date)}</div>
             {raceTypeLabel(selectedRace.type) && <span style={{ display: "inline-block", fontSize: 11, fontWeight: 600, color: T2, background: "rgba(255,255,255,0.10)", border: "1px solid " + EDGE, padding: "3px 10px", borderRadius: 10, marginBottom: 8 }}>{[raceTypeLabel(selectedRace.type), inOut(selectedRace)].filter(Boolean).join(" · ")}</span>}
-            {selectedRace.user_created && <div style={{ fontSize: 11, color: T3, marginBottom: 8 }}>Lagt til av bruker — verifiser dato hos arrangør</div>}
-            <div style={{ fontSize: 12, color: T3, marginBottom: 20 }}>{(function(n) { return n === 1 ? "1 løper registrert" : n + " løpere registrert"; })(entries.filter(function(e) { return e.race_id === selectedRace.id; }).length)}</div>
+            {grp.main.user_created && <div style={{ fontSize: 11, color: T3, marginBottom: 8 }}>Lagt til av bruker — verifiser dato hos arrangør</div>}
+            <div style={{ fontSize: 12, color: T3, marginBottom: 20 }}>{(function(n) { return n === 1 ? "1 løper registrert" : n + " løpere registrert"; })(entriesOf(selectedRace.id).length)}</div>
 
-            {!myEntries.some(function(e) { return e.race_id === selectedRace.id; }) ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 28 }}>
-                <button onClick={function() { addRaceToMyList(selectedRace.id); }} style={{ fontSize: 13, fontWeight: 600, padding: "9px 24px", borderRadius: 22, border: "1px solid #fff", background: "#fff", color: INK, cursor: "pointer", fontFamily: FONT }}>+ Legg til i mine løp</button>
+            {!ownEntries.length ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", marginBottom: choosingDist ? 14 : 28 }}>
+                <button onClick={function() { if (many) setChoosingDist(!choosingDist); else addRaceToMyList(selectedRace.id); }} aria-expanded={many ? choosingDist : undefined} style={{ fontSize: 13, fontWeight: 600, padding: "9px 24px", borderRadius: 22, border: "1px solid #fff", background: "#fff", color: INK, cursor: "pointer", fontFamily: FONT }}>+ Legg til i mine løp</button>
                 <ShareRace race={selectedRace} />
               </div>
             ) : (
-              <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 28 }}>
-                <span style={{ fontSize: 12, fontWeight: 500, color: ACCENT, background: ACCENT_SOFT, padding: "5px 14px", borderRadius: 14 }}>✓ Lagt til i dine løp</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", marginBottom: choosingDist ? 14 : 28 }}>
+                <span style={{ fontSize: 12, fontWeight: 500, color: ACCENT, background: ACCENT_SOFT, padding: "5px 14px", borderRadius: 14 }}>✓ {many ? ownEntries.map(distOf).join(" og ") : "Lagt til i dine løp"}</span>
                 <ShareRace race={selectedRace} />
               </div>
             )}
+
+            {!isMeet(selectedRace) && !isStafett(selectedRace.name) && (function() {
+              var own = ownEntries.length === 1 ? ownEntries[0] : null;
+              if (ownEntries.length > 1 || (own && own.result)) return null;
+              if (!choosingDist) return <div style={{ margin: "-14px 0 20px" }}><button onClick={function() { setChoosingDist(true); if (!many) setOtherDist(""); }} style={{ fontFamily: FONT, fontSize: 12, color: T2, background: "none", border: "none", padding: "4px 0", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}>{own ? "Bytt distanse" : many ? "Se distansene" : "Skal du løpe en annen distanse?"}</button></div>;
+              return (
+                <section style={{ ...gCard, borderRadius: 20, padding: "16px 20px 18px", marginBottom: 20 }}>
+                  <h2 style={{ ...sT, marginBottom: 12 }}>{selectedRace.date < today ? "Hvilken distanse løp du?" : "Velg distanse"}</h2>
+                  <div role="group" aria-label="Velg distanse" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {grp.distances.map(function(d) { return <Chip key={d.label} on={!!own && d.ids.includes(own.race_id)} onClick={function() { chooseDistance(d.race, own); }}>{displayDistance(d.label)}</Chip>; })}
+                    <Chip on={otherDist !== null} onClick={function() { setOtherDist(otherDist === null ? "" : null); }}>Annen</Chip>
+                  </div>
+                  {otherDist !== null && <form onSubmit={function(e) { e.preventDefault(); addDistance(grp, own); }} style={{ display: "flex", gap: 8, marginTop: 12 }}><input type="text" aria-label="Annen distanse" placeholder="F.eks. 15 km" value={otherDist} onChange={function(e) { setOtherDist(e.target.value); }} style={{ ...iS, flex: 1, minWidth: 0 }} /><button type="submit" disabled={savingRace || !otherDist.trim()} style={{ ...primary, flexShrink: 0, opacity: otherDist.trim() ? 1 : 0.5 }}>Legg til</button></form>}
+                  {own && own.goal && <div style={{ fontSize: 12, color: T2, marginTop: 12 }}>Bytter du, må du sette nytt tidsmål.</div>}
+                </section>
+              );
+            })()}
 
             {isMeet(selectedRace) && (function() {
               var own = myEntries.find(function(e) { return e.race_id === selectedRace.id; });
@@ -1904,8 +1970,8 @@ export default function Main({ session }) {
               var archive = !main && res.fixed;
               var link = { fontSize: 13, fontWeight: 600, color: ACCENT, textDecoration: "none", padding: "13px 0", display: "flex", justifyContent: "space-between", alignItems: "center" };
               // Samme løp og distanse forrige gang, med dem som sto på lista da
-              var counted = function(r) { return entries.filter(function(e) { return e.race_id === r.id; }).length; };
-              var last = selectedRace.date < today ? null : races.filter(function(r) { return r.date < today && r.distance === selectedRace.distance && raceKey(r.name) === raceKey(selectedRace.name) && counted(r) > 0; }).sort(function(a, b) { return b.date.localeCompare(a.date); })[0];
+              var counted = function(r) { return entriesOf(r.id).length; };
+              var last = selectedRace.date < today ? null : races.filter(function(r) { return r.date < today && raceKey(r.name) === raceKey(selectedRace.name) && counted(r) > 0; }).sort(function(a, b) { return b.date.localeCompare(a.date); })[0];
               return (
                 <div style={{ ...gCard, borderRadius: 20, padding: "2px 20px", marginBottom: 14 }}>
                   {main && <a href={safeUrl(main.url)} target="_blank" rel="noopener noreferrer" style={{ ...link, borderBottom: "1px solid " + LINE }}><span>{main.year ? "Se resultatlista " + main.year : "Se resultatlista"}{main.source && <span style={{ display: "block", fontSize: 12, fontWeight: 400, color: T2, marginTop: 3 }}>{main.source}</span>}</span><OutArrow /></a>}
@@ -1957,9 +2023,15 @@ export default function Main({ session }) {
               )}
             </div>
 
+            {many && inScope.length + (picked ? 1 : 0) > 0 && (function() {
+              var withRunners = grp.distances.map(function(d) { return [d.label, entries.filter(function(e) { return d.ids.includes(e.race_id); }).length]; }).filter(function(x) { return x[1] > 0; });
+              if (withRunners.length < 2) return null;
+              return <div role="group" aria-label="Vis distanse" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 18 }}>{[["", entriesOf(selectedRace.id).length]].concat(withRunners).map(function(x) { return <Chip key={x[0]} on={distFilter === x[0]} onClick={function() { setDistFilter(x[0]); setTempoFilter(null); }}>{(x[0] ? displayDistance(x[0]) : "Alle") + " (" + x[1] + ")"}</Chip>; })}</div>;
+            })()}
+
             {/* Tempo groups / Etapper */}
             {(function() {
-              var re = entries.filter(function(e) { return e.race_id === selectedRace.id; });
+              var re = inScope;
               if (isStafett(selectedRace.name)) {
                 // Etappe view for Holmenkollstafetten
                 var etappeCount = {};
@@ -1993,7 +2065,7 @@ export default function Main({ session }) {
                 return <div style={{ marginBottom: 24 }}><h2 style={{ ...sT, marginBottom: 10 }}>Øvelser</h2><div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{evs.map(function(x) { return <Chip key={x[0]} on={eventFilter === x[0]} onClick={function() { setEventFilter(eventFilter === x[0] ? "" : x[0]); }}>{x[0]} ({x[1]})</Chip>; })}</div></div>;
               }
               // Normal tempo groups
-              var tg = getTempoGroups(re, selectedRace.distance);
+              var tg = scopeDistance ? getTempoGroups(re, scopeDistance) : [];
               if (!tg.length) return null;
               return (
                 <div style={{ marginBottom: 24 }}>
@@ -2011,7 +2083,7 @@ export default function Main({ session }) {
 
             {/* Fylke filter - only when 20+ runners */}
             {(function() {
-              var re = entries.filter(function(e) { return e.race_id === selectedRace.id; });
+              var re = inScope;
               if (re.length < 20) return null;
               var fylker = {};
               re.forEach(function(e) {
@@ -2042,7 +2114,7 @@ export default function Main({ session }) {
             </div>
 
             {(function() {
-              var re = entries.filter(function(e) { return e.race_id === selectedRace.id; });
+              var re = inScope;
               if (!re.length) return <div style={{ fontSize: 14, color: T2 }}>Ingen har lagt til dette løpet ennå. Bli den første!</div>;
               // Apply tempo filter
               if (tempoFilter) {
@@ -2072,13 +2144,13 @@ export default function Main({ session }) {
                   if (!p) return null;
                   var isMe = p.id === userId;
                   return (
-                    <div key={p.id} className="runner" style={{ padding: "16px 0", borderBottom: "1px solid " + LINE }}>
+                    <div key={entry.id} className="runner" style={{ padding: "16px 0", borderBottom: "1px solid " + LINE }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <div onClick={function() { openProfile(p); }} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 12 }}>
                           <Av p={p} />
                           <div>
                             <div style={{ fontWeight: 600, fontSize: 15, letterSpacing: "-0.2px" }}>{fullName(p)} {isMe && <span style={{ fontWeight: 400, color: T3 }}>{profile.is_private ? "(bare du ser dette)" : "(deg)"}</span>}</div>
-                            <div style={{ fontSize: 12, color: T2 }}>{p.city}{isMeet(selectedRace) && entry.event ? " · " + entry.event : ""}{entry.goal ? (isStafett(selectedRace.name) ? " · " + entry.goal : " · Mål: " + entry.goal) : ""}</div>
+                            <div style={{ fontSize: 12, color: T2 }}>{p.city}{many ? " · " + distOf(entry) : ""}{isMeet(selectedRace) && entry.event ? " · " + entry.event : ""}{entry.goal ? (isStafett(selectedRace.name) ? " · " + entry.goal : " · Mål: " + entry.goal) : ""}</div>
                           </div>
                         </div>
                         {!isMe && followButton(p)}
@@ -2120,7 +2192,7 @@ export default function Main({ session }) {
 
             {/* Race reports from runners */}
             {(function() {
-              var raceEntries = entries.filter(function(e) { return e.race_id === selectedRace.id && e.report; });
+              var raceEntries = inScope.filter(function(e) { return e.report; });
               if (!raceEntries.length) return null;
               return (
                 <div style={{ marginTop: 32 }}>
@@ -2145,7 +2217,8 @@ export default function Main({ session }) {
               );
             })()}
           </div>
-        )}
+          );
+        })()}
       </main>
 
       {followMsg && <div onClick={function() { if (followMsg.profileId) { var p = profiles.find(function(pr) { return pr.id === followMsg.profileId; }); if (p) { openProfile(p); setFollowMsg(""); } } }} style={{ position: "fixed", bottom: "calc(104px + env(safe-area-inset-bottom))", left: 0, right: 0, margin: "0 auto", width: "fit-content", maxWidth: "min(90%, 420px)", textAlign: "center", background: "#fff", color: INK, fontSize: 13, fontWeight: 500, padding: "10px 24px", borderRadius: 20, boxShadow: "0 4px 24px rgba(0,0,0,0.2)", border: "1px solid " + LINE, zIndex: 200, fontFamily: FONT, animation: "fadeIn 0.3s ease", cursor: "pointer" }}>{followMsg.text} <span style={{ opacity: 0.7, fontSize: 11 }}>— se løpene</span></div>}
