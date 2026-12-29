@@ -8,12 +8,20 @@ import NewPassword from "./NewPassword.jsx";
 import { Backdrop, FONT } from "./theme.jsx";
 import { loadSession, rememberSession } from "./session.js";
 
+// Lenkene i e-postene fra oss ender her. Leses før Supabase rydder adressen.
+const arrival = (() => {
+  const hash = new URLSearchParams(window.location.hash.slice(1)), query = new URLSearchParams(window.location.search);
+  const get = (k) => hash.get(k) || query.get(k);
+  const reset = window.location.pathname === "/reset" || get("type") === "recovery";
+  return { reset, broken: !!(get("error_code") || get("error")) };
+})();
+
 export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAuth, setShowAuth] = useState(null);
   const [showPrivacy, setShowPrivacy] = useState(false);
-  const [recovering, setRecovering] = useState(window.location.pathname === "/reset");
+  const [recovering, setRecovering] = useState(arrival.reset);
 
   useEffect(() => {
     // Check if URL is /personvern
@@ -23,6 +31,12 @@ export default function App() {
 
     loadSession().catch(() => null).then((session) => {
       if (session) setSession(session);
+      // Lenken er brukt eller for gammel: si fra, og la dem be om en ny med én gang
+      else if (arrival.reset || arrival.broken) {
+        window.history.replaceState({}, "", "/");
+        setShowAuth(arrival.reset ? { mode: "forgot", notice: "Lenken er brukt eller har gått ut. Skriv inn e-posten din, så sender vi en ny." }
+          : { mode: "login", notice: "Lenken er brukt eller har gått ut. Prøv å logge inn. Er ikke kontoen bekreftet, kan du få en ny e-post her." });
+      }
       setLoading(false);
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -68,6 +82,6 @@ export default function App() {
   // Kommer fra lenken i «glemt passord»-e-posten
   if (recovering && session) return <NewPassword onDone={() => { window.history.replaceState({}, "", "/"); setRecovering(false); }} />;
   if (session) return <Main session={session} />;
-  if (showAuth) return <Auth initialMode={showAuth.mode} race={showAuth.race} onBack={() => setShowAuth(null)} />;
+  if (showAuth) return <Auth initialMode={showAuth.mode} race={showAuth.race} notice={showAuth.notice} onBack={() => setShowAuth(null)} />;
   return <Landing onGetStarted={(mode, race) => { window.scrollTo(0, 0); setShowAuth({ mode, race }); }} />;
 }

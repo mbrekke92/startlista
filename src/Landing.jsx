@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
 import { matchesAll, safeUrl } from "./text.js";
 import { invitedRace, rememberRace, raceUrl, shareLink } from "./link.js";
-import { Backdrop, FONT, ACCENT, T1, T2, T3, LINE, EDGE, glass, input, primary, secondary, eyebrow, bigNumber } from "./theme.jsx";
+import { Backdrop, FONT, ACCENT, T1, T2, T3, LINE, EDGE, glass, input, primary, secondary, eyebrow, bigNumber, OutArrow } from "./theme.jsx";
 
 // Eksempelkort som viser hvordan startlista ser ut innlogget. Navnene er oppdiktet.
 const RUNNERS = [["KL", "#4C7A6C", "Kristine Larsen", "3:30:00"], ["TH", "#4A6186", "Thomas Haugen", "3:15:00"], ["SN", "#437380", "Sara Nordby", "Fullføre"]];
@@ -132,7 +132,7 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
                     <button onClick={() => onGetStarted("register", r)} style={{ ...primary, ...small }}>Lag konto</button>
                     <button onClick={() => onGetStarted("login", r)} style={{ ...secondary, ...small }}>Jeg har konto</button>
                     <ShareButton race={r} style={small} />
-                    {site && <a href={site} target="_blank" rel="noopener noreferrer" style={{ ...secondary, ...small, textDecoration: "none" }}>Løpets nettside ↗</a>}
+                    {site && <a href={site} target="_blank" rel="noopener noreferrer" style={{ ...secondary, ...small, textDecoration: "none" }}>Løpets nettside<OutArrow size={13} style={{ marginLeft: 6, verticalAlign: "-1px" }} /></a>}
                   </div>
                 </div>
               )}

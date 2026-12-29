@@ -18,21 +18,21 @@ export default function Privacy({ onBack }) {
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Behandlingsansvarlig</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
               Martin Brekke er behandlingsansvarlig for personopplysninger på startlista.no.
-              Kontakt: hei@startlista.no
+              Kontakt: martin.brekke@hotmail.com
             </p>
           </section>
 
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Hvilke opplysninger vi samler inn</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Ved registrering: fornavn, etternavn, e-postadresse og fylke. Gjennom bruk av tjenesten: løp du legger til (løpsnavn, dato, distanse, sted), tidsmål og sluttider, løpsrapporter, gjetninger på andres tider, hvem du følger, rapporter om feil i løpsinformasjon og tilbakemeldinger du sender oss. Vi lagrer også når du godtok denne erklæringen og når du sist var innlogget.
+              Ved registrering: fornavn, etternavn, e-postadresse og fylke. Gjennom bruk av tjenesten: løp du legger til (løpsnavn, dato, distanse, sted), tidsmål og sluttider, løpsrapporter, gjetninger på andres tider, hvem du følger, rapporter om feil i løpsinformasjon og tilbakemeldinger du sender oss. Vi lagrer også når du godtok denne erklæringen, når du sist endret profilen og når du sist var innlogget.
             </p>
           </section>
 
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Formål og behandlingsgrunnlag</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Vi behandler opplysningene for å gi deg en personlig løpsprofil, vise din terminliste til andre brukere, og la deg følge andre løperes planer. Behandlingsgrunnlaget er samtykke (GDPR artikkel 6 nr. 1 bokstav a), som du gir ved registrering. E-postadressen brukes kun til innlogging, kontobekreftelse og passordtilbakestilling.
+              Vi behandler opplysningene for å gi deg en personlig løpsprofil, vise din terminliste til andre brukere, og la deg følge andre løperes planer. Behandlingsgrunnlaget er samtykke (GDPR artikkel 6 nr. 1 bokstav a), som du gir ved registrering. E-postadressen brukes til innlogging, kontobekreftelse, passordtilbakestilling og viktige meldinger om tjenesten, for eksempel større endringer. Vi sender ikke reklame på e-post uten at du har sagt ja til det.
             </p>
           </section>
 
@@ -46,7 +46,14 @@ export default function Privacy({ onBack }) {
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Synlighet</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Ditt navn, fylke, planlagte løp, tidsmål, sluttider og løpsrapporter er synlig for alle innloggede brukere. Besøkende som ikke er innlogget, ser bare løpene og antall påmeldte, aldri hvem. Du kan gjøre kontoen privat under Innstillinger. Da kan andre innloggede søke opp navnet og fylket ditt, men ikke se løp, tidsmål, sluttider eller løpsrapporter. Tilbakemeldinger du sender oss vises ikke for andre brukere. E-postadressen din er ikke synlig for andre. Hvem du følger er kun synlig for deg selv.
+              Ditt navn, fylke, planlagte løp, tidsmål, sluttider, løpsrapporter og når du sist endret profilen er synlig for alle innloggede brukere. Besøkende som ikke er innlogget, ser bare løpene og antall påmeldte, aldri hvem. Tilbakemeldinger du sender oss vises ikke for andre brukere. E-postadressen din er ikke synlig for andre. Hvem du følger er kun synlig for deg selv.
+            </p>
+          </section>
+
+          <section>
+            <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Privat konto</h2>
+            <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
+              Du kan når som helst gjøre kontoen privat under Innstillinger på profilen din. Da kan andre innloggede bare finne navnet og fylket ditt i søk. De ser ikke løp, tidsmål, sluttider, løpsrapporter eller når profilen sist ble endret, og du vises ikke i oversikter. Du kan gjøre kontoen synlig igjen når du vil.
             </p>
           </section>
 
@@ -74,14 +81,7 @@ export default function Privacy({ onBack }) {
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Dine rettigheter</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Du har rett til innsyn i hvilke opplysninger vi har om deg, retting av uriktige opplysninger, sletting av din konto og alle tilknyttede data, begrensning av behandlingen, dataportabilitet, og tilbaketrekking av samtykke. Du kan endre navn, e-post og fylke, og slette kontoen din under Innstillinger på Min profil. For andre henvendelser, kontakt oss på hei@startlista.no.
-            </p>
-          </section>
-
-          <section>
-            <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Klagerett</h2>
-            <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Dersom du mener at vår behandling av personopplysninger bryter med regelverket, har du rett til å klage til Datatilsynet. Kontaktinformasjon: Datatilsynet, Postboks 458 Sentrum, 0105 Oslo — postkasse@datatilsynet.no — datatilsynet.no
+              Du har rett til innsyn i hvilke opplysninger vi har om deg, retting av uriktige opplysninger, sletting av din konto og alle tilknyttede data, begrensning av behandlingen, dataportabilitet, og tilbaketrekking av samtykke. Du kan endre navn, e-post og fylke, og slette kontoen din under Innstillinger på Min profil. For andre henvendelser, kontakt oss på martin.brekke@hotmail.com. Du kan også klage til Datatilsynet.
             </p>
           </section>
 

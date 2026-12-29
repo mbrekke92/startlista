@@ -21,9 +21,12 @@ export const input = { fontFamily: FONT, fontSize: 16, padding: "14px 16px", bor
 export const eyebrow = { fontFamily: FONT, fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.9px", color: T2, margin: 0 };
 export const bigNumber = { fontFamily: FONT, fontWeight: 300, letterSpacing: "-0.045em", lineHeight: 1, fontVariantNumeric: "tabular-nums" };
 
+// Tegnet pil for lenker ut av siden. Pil som skrifttegn blir en blå emoji på iPhone.
+export const OutArrow = ({ size = 14, style }) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, ...style }}><path d="M7 17L17 7M8.500 7H17v8.500" /></svg>;
+
 // Bakgrunnen ligger fast bak alt innhold. Bare farger, ingen bilder.
 export function Backdrop() {
-  return <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", background: [
+  return <div aria-hidden="true" className="backdrop" style={{ position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", background: [
     "radial-gradient(90vmax 60vmax at 12% -12%, rgba(126,148,184,0.55), transparent 62%)",
     "radial-gradient(70vmax 55vmax at 105% 22%, rgba(74,120,112,0.42), transparent 62%)",
     "radial-gradient(80vmax 60vmax at 30% 112%, rgba(72,94,138,0.50), transparent 64%)",

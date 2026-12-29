@@ -11,13 +11,14 @@ const norwegian = (error) => {
   if (/invalid login/i.test(m)) return "Feil e-post eller passord";
   if (/not confirmed/i.test(m)) return "Du må bekrefte e-postadressen først. Se etter e-posten fra oss, også i søppelposten.";
   if (/already registered/i.test(m)) return "Det finnes allerede en konto med denne e-postadressen. Logg inn, eller velg «Glemt passord».";
+  if (/email rate limit/i.test(m)) return "Mange ber om e-post akkurat nå. Prøv igjen om en liten stund.";
   if (/security purposes|rate limit|too many/i.test(m)) return "Vent et minutt, og prøv igjen.";
   if (/password/i.test(m)) return "Passordet er for enkelt. Velg et lengre eller mindre vanlig passord.";
   if (/email/i.test(m)) return "Sjekk at e-postadressen er riktig skrevet.";
   return "Noe gikk galt. Sjekk nettet, og prøv igjen.";
 };
 
-export default function Auth({ initialMode = "login", race, onBack }) {
+export default function Auth({ initialMode = "login", race, notice, onBack }) {
   const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,11 +26,12 @@ export default function Auth({ initialMode = "login", race, onBack }) {
   const [lastName, setLastName] = useState("");
   const [fylke, setFylke] = useState("");
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(notice || "");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
+  const [wrongPassword, setWrongPassword] = useState(false);
 
   const resend = async () => {
     setError(""); setMessage(""); setLoading(true);
@@ -53,10 +55,10 @@ export default function Auth({ initialMode = "login", race, onBack }) {
 
   const handleLogin = async (e) => {
     e.preventDefault();
-    setError(""); setMessage(""); setUnconfirmed(false);
+    setError(""); setMessage(""); setUnconfirmed(false); setWrongPassword(false);
     setLoading(true);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) { setError(norwegian(error)); setUnconfirmed(/not confirmed/i.test(error.message || "")); }
+    if (error) { setError(norwegian(error)); setUnconfirmed(/not confirmed/i.test(error.message || "")); setWrongPassword(/invalid login/i.test(error.message || "")); }
     setLoading(false);
   };
 
@@ -83,7 +85,7 @@ export default function Auth({ initialMode = "login", race, onBack }) {
       redirectTo: window.location.origin + "/reset",
     });
     if (error) setError(norwegian(error));
-    else setMessage("Vi har sendt deg en lenke for å tilbakestille passordet. Sjekk e-posten din.");
+    else setMode("sent");
     setLoading(false);
   };
 
@@ -91,6 +93,22 @@ export default function Auth({ initialMode = "login", race, onBack }) {
     {error && <div role="alert" style={{ fontSize: 13, lineHeight: 1.45, color: DANGER, background: "rgba(255,120,120,0.12)", padding: "9px 12px", borderRadius: 8 }}>{error}</div>}
     {message && <div role="status" style={{ fontSize: 13, lineHeight: 1.45, color: ACCENT, background: ACCENT_SOFT, padding: "9px 12px", borderRadius: 8 }}>{message}</div>}
   </>;
+
+  if (mode === "sent") {
+    return (
+      <Screen>
+        {brand}
+        <h1 style={{ ...title, marginBottom: 10 }}>Sjekk e-posten din</h1>
+        <div style={{ fontSize: 15, color: T2, lineHeight: 1.55 }}>Finnes det en konto med <strong style={{ color: "#fff", overflowWrap: "anywhere" }}>{email}</strong>, får du snart en lenke der du velger nytt passord. Etterpå er du logget inn. Finner du den ikke, så se i søppelposten.</div>
+        <div style={{ display: "grid", gap: 14, justifyItems: "start", marginTop: 22 }}>
+          {notices}
+          <button onClick={handleForgotPassword} disabled={loading} style={{ ...secondary, opacity: loading ? 0.6 : 1 }}>Send på nytt</button>
+          <button onClick={() => { setMode("forgot"); setError(""); setMessage(""); }} style={{ ...linkStyle, padding: 0 }}>Prøv en annen e-postadresse</button>
+          <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ ...linkStyle, padding: 0 }}>Tilbake til innlogging</button>
+        </div>
+      </Screen>
+    );
+  }
 
   if (mode === "confirm") {
     return (
@@ -113,6 +131,7 @@ export default function Auth({ initialMode = "login", race, onBack }) {
         {onBack && <button type="button" onClick={onBack} style={{ ...linkStyle, textDecoration: "none", padding: 0, marginBottom: 22 }}>‹ Til forsiden</button>}
         {brand}
         <h1 style={title}>{mode === "login" ? "Logg inn" : mode === "register" ? "Opprett konto" : "Glemt passord"}</h1>
+        {mode === "forgot" && <p style={{ fontSize: 14, color: T2, lineHeight: 1.5, margin: "-10px 0 20px" }}>Skriv inn e-posten du registrerte deg med, så sender vi en lenke.</p>}
         {mode === "register" && <p style={{ fontSize: 14, color: T2, lineHeight: 1.5, margin: "-10px 0 20px" }}>{race ? <>Gratis. Etterpå går du rett til <strong style={{ color: "#fff", fontWeight: 600 }}>{race}</strong>.</> : "Gratis, og tar under ett minutt."}</p>}
 
         <form onSubmit={mode === "forgot" ? handleForgotPassword : mode === "login" ? handleLogin : handleRegister} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -142,7 +161,7 @@ export default function Auth({ initialMode = "login", race, onBack }) {
           <div>
             <label htmlFor="epost" style={labelStyle}>E-post</label>
             <input id="epost" type="email" name="email" autoComplete="username" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} style={inputStyle} required />
-            {mode === "register" && <div style={hint}>Bare til innlogging. Vises aldri for andre.</div>}
+            {mode === "register" && <div style={hint}>Til innlogging og viktige meldinger. Vises aldri for andre.</div>}
           </div>
 
           {mode !== "forgot" && (
@@ -164,10 +183,11 @@ export default function Auth({ initialMode = "login", race, onBack }) {
           )}
 
           {notices}
+          {mode === "login" && wrongPassword && <button type="button" onClick={() => { setMode("forgot"); setError(""); setMessage(""); }} style={secondary}>Få lenke til nytt passord</button>}
           {mode === "login" && unconfirmed && <button type="button" onClick={resend} disabled={loading} style={secondary}>Send e-posten på nytt</button>}
 
           <button type="submit" disabled={loading} style={{ ...primary, width: "100%", fontSize: 15, padding: "13px", opacity: loading ? 0.6 : 1, marginTop: 6 }}>
-            {loading ? "Vennligst vent..." : mode === "login" ? "Logg inn" : mode === "register" ? "Opprett konto" : "Send tilbakestillingslenke"}
+            {loading ? "Vennligst vent..." : mode === "login" ? "Logg inn" : mode === "register" ? "Opprett konto" : "Send lenke"}
           </button>
         </form>
 

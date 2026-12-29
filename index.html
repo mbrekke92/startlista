@@ -22,12 +22,16 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
     <style>
       html { color-scheme: dark; background: #222B3B; }
+      /* Safari på iPhone fyller feltene over og under siden med bakgrunnsfargen. Myk overgang, så det ikke blir en skarp kant. */
+      @supports (-webkit-touch-callout: none) {
+        .backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#222B3B, rgba(34,43,59,0) 150px, rgba(34,43,59,0) calc(100% - 110px), #222B3B); }
+      }
       * { margin: 0; padding: 0; box-sizing: border-box; }
       body { font-family: 'DM Sans', sans-serif; color: #fff; -webkit-text-size-adjust: 100%; }
     </style>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <script type="module" src="/src/start.jsx"></script>
   </body>
 </html>
