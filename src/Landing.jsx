@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
 import { matchesAll, safeUrl } from "./text.js";
 import { invitedRace, rememberRace, raceUrl, shareLink } from "./link.js";
-import { Backdrop, FONT, ACCENT, T1, T2, T3, LINE, EDGE, glass, input, primary, secondary, eyebrow, bigNumber, OutArrow } from "./theme.jsx";
+import { Backdrop, FONT, ACCENT, T1, T2, T3, LINE, EDGE, glass, input, primary, secondary, eyebrow, bigNumber, OutArrow, TypeChips, RACE_TYPES } from "./theme.jsx";
 
 // Eksempelkort som viser hvordan startlista ser ut innlogget. Navnene er oppdiktet.
 const RUNNERS = [["KL", "#4C7A6C", "Kristine Larsen", "3:30:00"], ["TH", "#4A6186", "Thomas Haugen", "3:15:00"], ["SN", "#437380", "Sara Nordby", "Fullføre"]];
@@ -86,6 +86,7 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(null);
   const [limit, setLimit] = useState(8);
+  const [type, setType] = useState("");
   useEffect(() => {
     let gone = false;
     supabase.rpc("public_overview").then(({ data }) => {
@@ -98,7 +99,8 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
   }, []);
 
   if (races && !races.length) return null;
-  const hits = (races || []).filter((r) => !query.trim() || matchesAll(query, r.name + " " + r.location));
+  const types = RACE_TYPES.filter((t) => (races || []).some((r) => r.type === t[0]));
+  const hits = (races || []).filter((r) => (!type || r.type === type) && (!query.trim() || matchesAll(query, r.name + " " + r.location)));
   const oneLine = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
   const small = { fontSize: 13, padding: "9px 18px" };
   return (
@@ -108,7 +110,8 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
       <input type="search" aria-label="Søk etter løp" placeholder="Søk etter løp eller sted..." value={query} onChange={(e) => { setQuery(e.target.value); setLimit(8); }} style={{ ...input, marginBottom: 14 }} />
       <section style={{ ...glass, borderRadius: 22, padding: "8px 20px" }} aria-busy={!races}>
         {!races && <div style={{ height: 420 }} />}
-        {races && !hits.length && <div style={{ fontSize: 14, color: T2, padding: "18px 0" }}>Ingen kommende løp passer til «{query.trim()}».</div>}
+        {types.length > 1 && <div style={{ paddingTop: 8 }}><TypeChips types={types} value={type} onChange={(v) => { setType(v); setLimit(8); }} /></div>}
+        {races && !hits.length && <div style={{ fontSize: 14, color: T2, padding: "18px 0" }}>{query.trim() ? <>Ingen kommende løp passer til «{query.trim()}».</> : "Ingen kommende løp av denne typen."}</div>}
         {hits.slice(0, limit).map((r, i) => {
           const [y, m, d] = r.date.split("-");
           const isOpen = open === r.id;
@@ -119,7 +122,7 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
                 <span style={{ width: 34, textAlign: "center", flexShrink: 0 }}><span style={{ ...bigNumber, fontSize: 23, display: "block" }}>{Number(d)}</span><span style={{ fontSize: 11, color: T2 }}>{MONTHS[Number(m) - 1]}</span></span>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ ...oneLine, fontSize: 15, fontWeight: 600, letterSpacing: "-0.2px" }}>{r.name}</span>
-                  <span style={{ ...oneLine, fontSize: 12, color: T2, marginTop: 2 }}>{[r.location.trim(), r.distance, y].join(" · ")}</span>
+                  <span style={{ ...oneLine, fontSize: 12, color: T2, marginTop: 2 }}>{[r.location.trim(), r.distance, r.type === "bane" && typeof r.indoor === "boolean" ? (r.indoor ? "Innendørs" : "Utendørs") : "", y].filter(Boolean).join(" · ")}</span>
                 </span>
                 {r.runners > 0
                   ? <span style={{ flexShrink: 0 }}><span style={{ ...bigNumber, fontSize: 21 }}>{r.runners}</span><span style={{ fontSize: 11, color: T2, marginLeft: 4 }}>{r.runners === 1 ? "løper" : "løpere"}</span></span>

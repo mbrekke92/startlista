@@ -42,3 +42,16 @@ export function Screen({ children }) {
     </div>
   );
 }
+
+// Knapp som er av eller på. Den valgte er hvit.
+export const Chip = ({ on, onClick, children }) => <button aria-pressed={!!on} onClick={onClick} style={{ fontFamily: FONT, fontSize: 13, fontWeight: 600, padding: "8px 15px", borderRadius: 20, border: "1px solid " + (on ? "#fff" : EDGE), background: on ? "#fff" : "rgba(255,255,255,0.07)", color: on ? INK : T1, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>{children}</button>;
+
+// Filter på løpstype. Kan dras sidelengs når det er flere enn det er plass til.
+export const TypeChips = ({ types, value, onChange }) => (
+  <div className="chips" role="group" aria-label="Vis løpstype" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch", margin: "0 -20px 6px", padding: "4px 20px 8px" }}>
+    <style>{".chips::-webkit-scrollbar{display:none}"}</style>
+    {[["", "Alle"]].concat(types).map((t) => <Chip key={t[0]} on={value === t[0]} onClick={() => onChange(t[0])}>{t[1]}</Chip>)}
+  </div>
+);
+
+export const RACE_TYPES = [["vei", "Gateløp"], ["bane", "Baneløp"], ["terreng", "Terrengløp"], ["ultra", "Ultraløp"], ["motbakke", "Motbakkeløp"], ["stafett", "Stafett"]];

@@ -5,6 +5,7 @@ import Landing from "./Landing.jsx";
 import Main from "./Main.jsx";
 import Privacy from "./Privacy.jsx";
 import NewPassword from "./NewPassword.jsx";
+import Plan from "./Plan.jsx";
 import { Backdrop, FONT } from "./theme.jsx";
 import { loadSession, rememberSession } from "./session.js";
 
@@ -16,12 +17,15 @@ const arrival = (() => {
   return { reset, broken: !!(get("error_code") || get("error")) };
 })();
 
+const planToken = () => { const m = window.location.pathname.match(/^\/plan\/([A-Za-z0-9]{16,32})\/?$/); return m ? m[1] : null; };
+
 export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAuth, setShowAuth] = useState(null);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [recovering, setRecovering] = useState(arrival.reset);
+  const [plan, setPlan] = useState(planToken);
 
   useEffect(() => {
     // Check if URL is /personvern
@@ -60,6 +64,7 @@ export default function App() {
     };
     const handlePop = () => {
       setShowPrivacy(window.location.pathname === "/personvern");
+      setPlan(planToken());
     };
     document.addEventListener("click", handleClick);
     window.addEventListener("popstate", handlePop);
@@ -76,11 +81,15 @@ export default function App() {
   }
 
   if (showPrivacy) {
-    return <Privacy onBack={() => { setShowPrivacy(false); window.history.pushState({}, "", "/"); }} />;
+    return <Privacy onBack={() => { setShowPrivacy(false); window.history.pushState({}, "", plan ? "/plan/" + plan : "/"); }} />;
   }
 
   // Kommer fra lenken i «glemt passord»-e-posten
   if (recovering && session) return <NewPassword onDone={() => { window.history.replaceState({}, "", "/"); setRecovering(false); }} />;
+  if (plan) {
+    const leave = () => { window.history.replaceState({}, "", "/"); window.scrollTo(0, 0); setPlan(null); };
+    return <Plan token={plan} loggedIn={!!session} onHome={leave} onStart={(mode) => { leave(); setShowAuth({ mode }); }} />;
+  }
   if (session) return <Main session={session} />;
   if (showAuth) return <Auth initialMode={showAuth.mode} race={showAuth.race} notice={showAuth.notice} onBack={() => setShowAuth(null)} />;
   return <Landing onGetStarted={(mode, race) => { window.scrollTo(0, 0); setShowAuth({ mode, race }); }} />;
