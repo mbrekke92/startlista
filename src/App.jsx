@@ -4,12 +4,16 @@ import Auth from "./Auth.jsx";
 import Landing from "./Landing.jsx";
 import Main from "./Main.jsx";
 import Privacy from "./Privacy.jsx";
+import NewPassword from "./NewPassword.jsx";
+import { Backdrop, FONT } from "./theme.jsx";
+import { loadSession, rememberSession } from "./session.js";
 
 export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAuth, setShowAuth] = useState(null);
   const [showPrivacy, setShowPrivacy] = useState(false);
+  const [recovering, setRecovering] = useState(window.location.pathname === "/reset");
 
   useEffect(() => {
     // Check if URL is /personvern
@@ -17,12 +21,14 @@ export default function App() {
       setShowPrivacy(true);
     }
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
+    loadSession().catch(() => null).then((session) => {
+      if (session) setSession(session);
       setLoading(false);
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
+      rememberSession(_event, session);
+      if (_event === "PASSWORD_RECOVERY") setRecovering(true);
       if (session) setShowAuth(null);
     });
     return () => subscription.unsubscribe();
@@ -51,9 +57,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div style={{ minHeight: "100vh", background: "#FAFAF7", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 20, fontWeight: 700, color: "#2D5A3D" }}>startlista</span>
-      </div>
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT, color: "#fff", fontSize: 20, fontWeight: 700, letterSpacing: "-0.5px" }}><Backdrop />startlista</div>
     );
   }
 
@@ -61,7 +65,9 @@ export default function App() {
     return <Privacy onBack={() => { setShowPrivacy(false); window.history.pushState({}, "", "/"); }} />;
   }
 
+  // Kommer fra lenken i «glemt passord»-e-posten
+  if (recovering && session) return <NewPassword onDone={() => { window.history.replaceState({}, "", "/"); setRecovering(false); }} />;
   if (session) return <Main session={session} />;
-  if (showAuth) return <Auth initialMode={showAuth} onBack={() => setShowAuth(null)} />;
-  return <Landing onGetStarted={(mode) => setShowAuth(mode)} />;
+  if (showAuth) return <Auth initialMode={showAuth.mode} race={showAuth.race} onBack={() => setShowAuth(null)} />;
+  return <Landing onGetStarted={(mode, race) => { window.scrollTo(0, 0); setShowAuth({ mode, race }); }} />;
 }

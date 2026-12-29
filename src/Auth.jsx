@@ -1,9 +1,23 @@
 import { useState } from "react";
 import { supabase } from "./supabase.js";
+import { capitalizeName } from "./text.js";
+import { Screen, FONT, ACCENT, T2, DANGER, ACCENT_SOFT, primary, secondary, input } from "./theme.jsx";
 
 const FYLKER = ["Agder", "Akershus", "Buskerud", "Finnmark", "Innlandet", "Møre og Romsdal", "Nordland", "Oslo", "Rogaland", "Telemark", "Troms", "Trøndelag", "Vestfold", "Vestland", "Østfold"];
 
-export default function Auth({ initialMode = "login", onBack }) {
+// Supabase svarer på engelsk
+const norwegian = (error) => {
+  const m = (error && error.message) || "";
+  if (/invalid login/i.test(m)) return "Feil e-post eller passord";
+  if (/not confirmed/i.test(m)) return "Du må bekrefte e-postadressen først. Se etter e-posten fra oss, også i søppelposten.";
+  if (/already registered/i.test(m)) return "Det finnes allerede en konto med denne e-postadressen. Logg inn, eller velg «Glemt passord».";
+  if (/security purposes|rate limit|too many/i.test(m)) return "Vent et minutt, og prøv igjen.";
+  if (/password/i.test(m)) return "Passordet er for enkelt. Velg et lengre eller mindre vanlig passord.";
+  if (/email/i.test(m)) return "Sjekk at e-postadressen er riktig skrevet.";
+  return "Noe gikk galt. Sjekk nettet, og prøv igjen.";
+};
+
+export default function Auth({ initialMode = "login", race, onBack }) {
   const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -14,28 +28,35 @@ export default function Auth({ initialMode = "login", onBack }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
 
-  const inputStyle = {
-    fontFamily: "'DM Sans', sans-serif", fontSize: 14, padding: "10px 12px",
-    border: "1px solid #E2E0D8", borderRadius: 8, background: "#fff",
-    color: "#1A1A1A", width: "100%", boxSizing: "border-box", outline: "none",
+  const resend = async () => {
+    setError(""); setMessage(""); setLoading(true);
+    const { error } = await supabase.auth.resend({ type: "signup", email });
+    if (error) setError(norwegian(error));
+    else setMessage("Vi har sendt e-posten på nytt.");
+    setLoading(false);
   };
+
+  const inputStyle = input;
   const selectStyle = {
     ...inputStyle, appearance: "none", WebkitAppearance: "none",
-    backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%239B9B8E' d='M6 8L1 3h10z'/%3E%3C/svg%3E\")",
+    backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23FFFFFF' fill-opacity='0.7' d='M6 8L1 3h10z'/%3E%3C/svg%3E\")",
     backgroundRepeat: "no-repeat", backgroundPosition: "right 12px center", paddingRight: 36,
   };
-  const labelStyle = {
-    fontFamily: "'DM Sans', sans-serif", fontSize: 12, fontWeight: 500,
-    color: "#7A7A6E", marginBottom: 4, display: "block",
-  };
+  const labelStyle = { fontFamily: FONT, fontSize: 12, fontWeight: 500, color: T2, marginBottom: 6, display: "block" };
+  const hint = { fontSize: 12, color: T2, marginTop: 6 };
+  const linkStyle = { fontFamily: FONT, fontSize: 13, color: T2, background: "none", border: "none", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 };
+  const brand = <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.4px", marginBottom: 26 }}>startlista</div>;
+  const title = { fontSize: 28, fontWeight: 500, letterSpacing: "-0.03em", margin: "0 0 22px" };
 
   const handleLogin = async (e) => {
     e.preventDefault();
-    setError(""); setMessage("");
+    setError(""); setMessage(""); setUnconfirmed(false);
     setLoading(true);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) setError(error.message === "Invalid login credentials" ? "Feil e-post eller passord" : error.message);
+    if (error) { setError(norwegian(error)); setUnconfirmed(/not confirmed/i.test(error.message || "")); }
     setLoading(false);
   };
 
@@ -45,9 +66,11 @@ export default function Auth({ initialMode = "login", onBack }) {
     if (!acceptPrivacy) { setError("Du må godta personvernerklæringen"); return; }
     if (!firstName.trim() || !lastName.trim() || !fylke) { setError("Alle felt må fylles ut"); return; }
     setLoading(true);
-    const { data, error: signUpError } = await supabase.auth.signUp({ email, password, options: { data: { first_name: firstName.trim(), last_name: lastName.trim(), city: fylke } } });
-    if (signUpError) { setError(signUpError.message); setLoading(false); return; }
+    const { data, error: signUpError } = await supabase.auth.signUp({ email, password, options: { data: { first_name: capitalizeName(firstName), last_name: capitalizeName(lastName), city: fylke, accepted_privacy: true } } });
     setLoading(false);
+    if (signUpError) { setError(norwegian(signUpError)); return; }
+    // Finnes kontoen fra før, sendes det ingen e-post. Si fra, så ingen blir sittende og vente.
+    if (data.user && data.user.identities && !data.user.identities.length) { setError(norwegian({ message: "already registered" })); return; }
     if (!data.session) setMode("confirm");
   };
 
@@ -59,96 +82,91 @@ export default function Auth({ initialMode = "login", onBack }) {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: window.location.origin + "/reset",
     });
-    if (error) setError(error.message);
+    if (error) setError(norwegian(error));
     else setMessage("Vi har sendt deg en lenke for å tilbakestille passordet. Sjekk e-posten din.");
     setLoading(false);
   };
 
+  const notices = <>
+    {error && <div role="alert" style={{ fontSize: 13, lineHeight: 1.45, color: DANGER, background: "rgba(255,120,120,0.12)", padding: "9px 12px", borderRadius: 8 }}>{error}</div>}
+    {message && <div role="status" style={{ fontSize: 13, lineHeight: 1.45, color: ACCENT, background: ACCENT_SOFT, padding: "9px 12px", borderRadius: 8 }}>{message}</div>}
+  </>;
+
   if (mode === "confirm") {
     return (
-      <div style={{ minHeight: "100vh", background: "#FAFAF7", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ maxWidth: 380, padding: "0 20px", textAlign: "center", fontFamily: "'DM Sans', sans-serif" }}>
-          <div style={{ fontSize: 20, fontWeight: 600, color: "#2D5A3D", marginBottom: 8 }}>startlista</div>
-          <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>Sjekk e-posten din</div>
-          <div style={{ fontSize: 14, color: "#7A7A6E", lineHeight: 1.5 }}>
-            Vi har sendt en bekreftelseslenke til <strong>{email}</strong>. Klikk på lenken for å aktivere kontoen din.
-          </div>
-          <div style={{ fontSize: 12, color: "#9B9B8E", lineHeight: 1.5, marginTop: 12 }}>
-            Finner du ikke e-posten? Sjekk søppelpost/spam.
-          </div>
-          <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{
-            marginTop: 24, fontFamily: "'DM Sans', sans-serif", fontSize: 13,
-            color: "#9B9B8E", background: "none", border: "none", cursor: "pointer", textDecoration: "underline",
-          }}>Tilbake til innlogging</button>
+      <Screen>
+        {brand}
+        <h1 style={{ ...title, marginBottom: 10 }}>Sjekk e-posten din</h1>
+        <div style={{ fontSize: 15, color: T2, lineHeight: 1.55 }}>Vi har sendt en bekreftelseslenke til <strong style={{ color: "#fff" }}>{email}</strong>. Trykk på lenken for å aktivere kontoen. Finner du den ikke, så se i søppelposten.</div>
+        <div style={{ display: "grid", gap: 14, justifyItems: "start", marginTop: 22 }}>
+          {notices}
+          <button onClick={resend} disabled={loading} style={{ ...secondary, opacity: loading ? 0.6 : 1 }}>Send e-posten på nytt</button>
+          <button onClick={() => { setMode("register"); setError(""); setMessage(""); }} style={{ ...linkStyle, padding: 0 }}>Feil adresse? Endre den</button>
+          <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ ...linkStyle, padding: 0 }}>Tilbake til innlogging</button>
         </div>
-      </div>
+      </Screen>
     );
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: "#FAFAF7", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ maxWidth: 380, width: "100%", padding: "0 20px", fontFamily: "'DM Sans', sans-serif" }}>
-        {onBack && (
-          <div onClick={onBack} style={{ fontSize: 13, color: "#9B9B8E", cursor: "pointer", marginBottom: 24, textAlign: "center", fontWeight: 500 }}>← Tilbake til forsiden</div>
-        )}
-        <div style={{ textAlign: "center", marginBottom: 32 }}>
-          <div style={{ fontSize: 24, fontWeight: 600, color: "#2D5A3D", marginBottom: 4 }}>startlista</div>
-          <div style={{ fontSize: 13, color: "#9B9B8E" }}>
-            {mode === "login" ? "Logg inn" : mode === "register" ? "Opprett konto" : "Glemt passord"}
-          </div>
-        </div>
+    <Screen>
+        {onBack && <button type="button" onClick={onBack} style={{ ...linkStyle, textDecoration: "none", padding: 0, marginBottom: 22 }}>‹ Til forsiden</button>}
+        {brand}
+        <h1 style={title}>{mode === "login" ? "Logg inn" : mode === "register" ? "Opprett konto" : "Glemt passord"}</h1>
+        {mode === "register" && <p style={{ fontSize: 14, color: T2, lineHeight: 1.5, margin: "-10px 0 20px" }}>{race ? <>Gratis. Etterpå går du rett til <strong style={{ color: "#fff", fontWeight: 600 }}>{race}</strong>.</> : "Gratis, og tar under ett minutt."}</p>}
 
         <form onSubmit={mode === "forgot" ? handleForgotPassword : mode === "login" ? handleLogin : handleRegister} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {mode === "register" && (
             <>
               <div style={{ display: "flex", gap: 8 }}>
                 <div style={{ flex: 1 }}>
-                  <label style={labelStyle}>Fornavn</label>
-                  <input type="text" value={firstName} onChange={(e) => setFirstName(e.target.value)} style={inputStyle} required />
+                  <label htmlFor="fornavn" style={labelStyle}>Fornavn</label>
+                  <input id="fornavn" type="text" autoComplete="given-name" value={firstName} onChange={(e) => setFirstName(e.target.value)} style={inputStyle} required />
                 </div>
                 <div style={{ flex: 1 }}>
-                  <label style={labelStyle}>Etternavn</label>
-                  <input type="text" value={lastName} onChange={(e) => setLastName(e.target.value)} style={inputStyle} required />
+                  <label htmlFor="etternavn" style={labelStyle}>Etternavn</label>
+                  <input id="etternavn" type="text" autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} style={inputStyle} required />
                 </div>
               </div>
               <div>
-                <label style={labelStyle}>Fylke</label>
-                <select value={fylke} onChange={(e) => setFylke(e.target.value)} style={selectStyle} required>
+                <label htmlFor="fylke" style={labelStyle}>Fylke</label>
+                <select id="fylke" value={fylke} onChange={(e) => setFylke(e.target.value)} style={selectStyle} required>
                   <option value="">Velg fylke</option>
                   {FYLKER.map((f) => <option key={f} value={f}>{f}</option>)}
                 </select>
+                <div style={hint}>Så du finner løpere i nærheten.</div>
               </div>
             </>
           )}
 
           <div>
-            <label style={labelStyle}>E-post</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} style={inputStyle} required />
+            <label htmlFor="epost" style={labelStyle}>E-post</label>
+            <input id="epost" type="email" name="email" autoComplete="username" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} style={inputStyle} required />
+            {mode === "register" && <div style={hint}>Bare til innlogging. Vises aldri for andre.</div>}
           </div>
 
           {mode !== "forgot" && (
             <div>
-              <label style={labelStyle}>Passord</label>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} minLength={6} required />
+              <label htmlFor="passord" style={labelStyle}>Passord</label>
+              <div style={{ position: "relative" }}>
+                <input id="passord" type={showPassword ? "text" : "password"} name="password" autoCapitalize="none" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} style={{ ...inputStyle, paddingRight: 72 }} minLength={6} required />
+                <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Skjul passord" : "Vis passord"} style={{ ...linkStyle, textDecoration: "none", position: "absolute", right: 4, top: 0, bottom: 0, padding: "0 12px" }}>{showPassword ? "Skjul" : "Vis"}</button>
+              </div>
+              {mode === "register" && <div style={hint}>Minst 6 tegn.</div>}
             </div>
           )}
 
           {mode === "register" && (
-            <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: "#7A7A6E", cursor: "pointer" }}>
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: T2, cursor: "pointer" }}>
               <input type="checkbox" checked={acceptPrivacy} onChange={(e) => setAcceptPrivacy(e.target.checked)} style={{ marginTop: 2 }} />
-              <span>Jeg godtar <a href="/personvern" target="_blank" style={{ color: "#2D5A3D" }}>personvernerklæringen</a></span>
+              <span>Jeg godtar <a href="/personvern" target="_blank" style={{ color: ACCENT }}>personvernerklæringen</a></span>
             </label>
           )}
 
-          {error && <div style={{ fontSize: 12, color: "#C53030", background: "#FFF5F5", padding: "8px 12px", borderRadius: 8 }}>{error}</div>}
-          {message && <div style={{ fontSize: 12, color: "#2D5A3D", background: "#EFF5F0", padding: "8px 12px", borderRadius: 8 }}>{message}</div>}
+          {notices}
+          {mode === "login" && unconfirmed && <button type="button" onClick={resend} disabled={loading} style={secondary}>Send e-posten på nytt</button>}
 
-          <button type="submit" disabled={loading} style={{
-            fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 600,
-            padding: "12px", borderRadius: 8, border: "none",
-            background: "#2D5A3D", color: "#fff", cursor: loading ? "default" : "pointer",
-            opacity: loading ? 0.6 : 1, marginTop: 4,
-          }}>
+          <button type="submit" disabled={loading} style={{ ...primary, width: "100%", fontSize: 15, padding: "13px", opacity: loading ? 0.6 : 1, marginTop: 6 }}>
             {loading ? "Vennligst vent..." : mode === "login" ? "Logg inn" : mode === "register" ? "Opprett konto" : "Send tilbakestillingslenke"}
           </button>
         </form>
@@ -156,18 +174,17 @@ export default function Auth({ initialMode = "login", onBack }) {
         <div style={{ textAlign: "center", marginTop: 20, display: "flex", flexDirection: "column", gap: 8 }}>
           {mode === "login" && (
             <>
-              <button onClick={() => { setMode("forgot"); setError(""); setMessage(""); }} style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: "#9B9B8E", background: "none", border: "none", cursor: "pointer" }}>Glemt passord?</button>
-              <button onClick={() => { setMode("register"); setError(""); setMessage(""); }} style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: "#9B9B8E", background: "none", border: "none", cursor: "pointer" }}>Har du ikke konto? Opprett en her</button>
+              <button onClick={() => { setMode("forgot"); setError(""); setMessage(""); }} style={linkStyle}>Glemt passord?</button>
+              <button onClick={() => { setMode("register"); setError(""); setMessage(""); }} style={linkStyle}>Har du ikke konto? Opprett en her</button>
             </>
           )}
           {mode === "register" && (
-            <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: "#9B9B8E", background: "none", border: "none", cursor: "pointer" }}>Har du allerede konto? Logg inn</button>
+            <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={linkStyle}>Har du allerede konto? Logg inn</button>
           )}
           {mode === "forgot" && (
-            <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: "#9B9B8E", background: "none", border: "none", cursor: "pointer" }}>Tilbake til innlogging</button>
+            <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={linkStyle}>Tilbake til innlogging</button>
           )}
         </div>
-      </div>
-    </div>
+    </Screen>
   );
 }

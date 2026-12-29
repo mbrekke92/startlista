@@ -1,255 +1,238 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
+import { supabase } from "./supabase.js";
+import { matchesAll, safeUrl } from "./text.js";
+import { invitedRace, rememberRace, raceUrl, shareLink } from "./link.js";
+import { Backdrop, FONT, ACCENT, T1, T2, T3, LINE, EDGE, glass, input, primary, secondary, eyebrow, bigNumber } from "./theme.jsx";
 
-function useOnScreen(ref) {
-  const [isVisible, setIsVisible] = useState(false);
+// Eksempelkort som viser hvordan startlista ser ut innlogget. Navnene er oppdiktet.
+const RUNNERS = [["KL", "#4C7A6C", "Kristine Larsen", "3:30:00"], ["TH", "#4A6186", "Thomas Haugen", "3:15:00"], ["SN", "#437380", "Sara Nordby", "Fullføre"]];
+const MONTHS = ["jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des"];
+
+const Card = ({ title, badge, children, style }) => (
+  <section style={{ ...glass, borderRadius: 22, padding: "18px 20px", boxSizing: "border-box", ...style }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", minHeight: 26, marginBottom: 8 }}>
+      <h2 style={eyebrow}>{title}</h2>
+      {badge && <span style={{ fontSize: 11, fontWeight: 500, border: "1px solid " + EDGE, borderRadius: 12, padding: "4px 10px" }}>{badge}</span>}
+    </div>
+    {children}
+  </section>
+);
+
+const longDate = (d) => Number(d.slice(8)) + ". " + MONTHS[Number(d.slice(5, 7)) - 1] + " " + d.slice(0, 4);
+const runnersText = (n) => n + (n === 1 ? " løper" : " løpere");
+const hadLast = (r) => (r.last_runners || 0) >= 3;
+
+function ShareButton({ race, style }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const ok = race
+      ? await shareLink("Skal du løpe " + race.name.trim() + " " + longDate(race.date) + "? Se hvem andre som skal dit:", raceUrl(race.id))
+      : await shareLink("Hva er ditt neste løp? Se hvem som skal løpe hva på startlista:", "https://www.startlista.no");
+    if (ok) { setCopied(true); setTimeout(() => setCopied(false), 2500); }
+  };
+  return (
+    <button onClick={share} style={{ ...secondary, ...style }}>
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: "-2px", marginRight: 7 }}><path d="M12 15V4m0 0L8 8m4-4l4 4M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6" /></svg>
+      <span aria-live="polite">{copied ? "Lenken er kopiert" : "Send til en venn"}</span>
+    </button>
+  );
+}
+
+// Ukjente løpere: antallet er ekte, men gjester får aldri vite hvem de er
+function Hidden({ count }) {
+  const shown = Math.min(count, 5);
+  const dot = { width: 38, height: 38, borderRadius: "50%", boxSizing: "border-box", border: "2px solid #35425A", display: "grid", placeItems: "center", fontSize: 14, fontWeight: 600 };
+  return (
+    <div aria-hidden="true" style={{ display: "flex", marginBottom: 14 }}>
+      {Array.from({ length: shown }, (_, i) => <span key={i} style={{ ...dot, background: ["#4A6186", "#437380", "#4C7A6C", "#5A6B94"][i % 4], marginLeft: i ? -9 : 0 }}>?</span>)}
+      {count > shown && <span style={{ ...dot, width: "auto", minWidth: 38, borderRadius: 19, padding: "0 10px", background: "#2B3648", marginLeft: -9, fontSize: 13 }}>+{count - shown}</span>}
+    </div>
+  );
+}
+
+// Det første en gjest ser: ett løp, hvor mange som skal dit, og et spørsmål som bare kan besvares innenfor.
+function Teaser({ race: r, invited, onGetStarted, onNext }) {
+  const year = r.date.slice(0, 4);
+  const useLast = hadLast(r) && r.last_runners > r.runners;
+  const count = useLast ? r.last_runners : r.runners;
+  const strong = (t) => <b style={{ color: ACCENT, fontWeight: 600 }}>{t}</b>;
+  return (
+    <section style={{ ...glass, borderRadius: 24, padding: "24px 24px 26px", boxSizing: "border-box", width: "100%" }}>
+      <h2 style={eyebrow}>{invited ? "Noen tipset deg om" : "Hvem skal løpe"}</h2>
+      <div style={{ fontSize: "clamp(28px, 7.5vw, 38px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "14px 0 8px", overflowWrap: "anywhere" }}>{r.name.trim()}{invited ? "" : "?"}</div>
+      <div style={{ fontSize: 14, color: T2, marginBottom: 20 }}>{[longDate(r.date), r.location.trim(), r.distance].join(" · ")}</div>
+      {count > 0 && <Hidden count={count} />}
+      <div style={{ fontSize: 15, lineHeight: 1.5, marginBottom: 20 }}>
+        {useLast
+          ? <>{strong(runnersText(count))} hadde det på lista i {r.last_year}. {r.runners > 0 ? r.runners + (r.runners === 1 ? " er allerede klar for " : " er allerede klare for ") + year + ". " : ""}Lag en gratis konto for å se hvem{r.runners > 0 ? "." : ", og bli den første i " + year + "."}</>
+          : count > 0 ? <>{strong(runnersText(count))} skal dit. Lag en gratis konto for å se hvem.</>
+          : "Lag en gratis konto, og bli den første på lista."}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <button onClick={() => onGetStarted("register", r)} style={primary}>Lag konto</button>
+        <button onClick={() => onGetStarted("login")} style={secondary}>Jeg har konto</button>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, borderTop: "1px solid " + LINE, marginTop: 22, paddingTop: 14 }}>
+        <ShareButton race={r} style={{ background: "none", border: "none", padding: "6px 0", fontSize: 13, fontWeight: 500 }} />
+        {onNext && <button onClick={onNext} style={{ ...secondary, background: "none", border: "none", padding: "6px 0", fontSize: 13, fontWeight: 500 }}>Vis et annet løp ›</button>}
+      </div>
+    </section>
+  );
+}
+
+// Løpene slik gjester ser dem: antall påmeldte, men ikke hvem. Navnene sendes aldri fra databasen.
+function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
+  const [races, setRaces] = useState(null);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(null);
+  const [limit, setLimit] = useState(8);
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setIsVisible(true);
-    }, { threshold: 0.15 });
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ref]);
-  return isVisible;
-}
+    let gone = false;
+    supabase.rpc("public_overview").then(({ data }) => {
+      if (gone) return;
+      setRaces((data && data.races) || []);
+      if (data) { onRunners(data.runners); onRaces(data.races || []); }
+      onDone();
+    }, () => { if (!gone) { setRaces([]); onDone(); } });
+    return () => { gone = true; };
+  }, []);
 
-function FadeIn({ children, delay = 0, style = {} }) {
-  const ref = useRef();
-  const isVisible = useOnScreen(ref);
+  if (races && !races.length) return null;
+  const hits = (races || []).filter((r) => !query.trim() || matchesAll(query, r.name + " " + r.location));
+  const oneLine = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+  const small = { fontSize: 13, padding: "9px 18px" };
   return (
-    <div ref={ref} style={{
-      opacity: isVisible ? 1 : 0,
-      transform: isVisible ? "translateY(0)" : "translateY(40px)",
-      transition: `opacity 0.9s cubic-bezier(0.25, 0.1, 0.25, 1) ${delay}s, transform 0.9s cubic-bezier(0.25, 0.1, 0.25, 1) ${delay}s`,
-      ...style,
-    }}>{children}</div>
-  );
-}
-
-export default function Landing({ onGetStarted }) {
-  const [heroVisible, setHeroVisible] = useState(false);
-  useEffect(() => { setTimeout(() => setHeroVisible(true), 150); }, []);
-
-  const AvatarStack = ({ avatars }) => (
-    <div style={{ display: "flex" }}>
-      {avatars.map((a, i) => (
-        <div key={i} style={{
-          width: 20, height: 20, borderRadius: "50%", background: a.color,
-          color: "#fff", fontSize: 7, fontWeight: 600, display: "flex",
-          alignItems: "center", justifyContent: "center",
-          marginLeft: i > 0 ? -6 : 0, border: "2px solid #FAFAF7",
-        }}>{a.initials}</div>
-      ))}
-    </div>
-  );
-
-  const PhoneMockup = ({ children, glow = false }) => (
-    <div style={{
-      width: 280, borderRadius: 32, background: "#FAFAF7",
-      border: "5px solid #1A1A1A", overflow: "hidden",
-      boxShadow: glow
-        ? "0 32px 100px rgba(45,90,61,0.12), 0 12px 40px rgba(0,0,0,0.08)"
-        : "0 24px 80px rgba(0,0,0,0.08), 0 8px 24px rgba(0,0,0,0.04)",
-    }}>
-      <div style={{ padding: "7px 18px 4px", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, fontWeight: 600, color: "#1A1A1A", position: "relative" }}>
-        <span>09:41</span>
-        <div style={{ width: 56, height: 4, borderRadius: 3, background: "#1A1A1A", position: "absolute", top: 8, left: "50%", transform: "translateX(-50%)" }} />
-        <span style={{ fontSize: 9 }}>●●● ▐█▌</span>
-      </div>
-      <div style={{ padding: "0 11px 14px" }}>{children}</div>
-    </div>
-  );
-
-  const NavBar = ({ active }) => (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 0 7px", borderBottom: "1px solid #E2E0D8" }}>
-      <span style={{ fontWeight: 600, fontSize: 14, color: "#2D5A3D", letterSpacing: "-0.5px" }}>startlista</span>
-      <div style={{ display: "flex", gap: 9, fontSize: 9 }}>
-        <span style={{ color: active === "lop" ? "#2D5A3D" : "#C4C3BB", fontWeight: active === "lop" ? 600 : 400 }}>Løp</span>
-        <span style={{ color: active === "oversikt" ? "#2D5A3D" : "#C4C3BB", fontWeight: active === "oversikt" ? 600 : 400 }}>Oversikt</span>
-        <span style={{ color: active === "profil" ? "#2D5A3D" : "#C4C3BB", fontWeight: active === "profil" ? 600 : 400 }}>Min profil</span>
-      </div>
-    </div>
-  );
-
-  const races = [
-    { name: "Drammen 10K", loc: "Drammen · 10 km · 11. apr", avatars: [{ initials: "KL", color: "#2D5A3D" }, { initials: "TH", color: "#8B4513" }] },
-    { name: "Holmestrand Maraton", loc: "Holmestrand · 42.195 km · 11. apr", avatars: [] },
-    { name: "Sentrumsløpet", loc: "Oslo · 10 km · 25. apr", avatars: [{ initials: "TH", color: "#8B4513" }, { initials: "SN", color: "#4A5568" }, { initials: "KL", color: "#2D5A3D" }] },
-    { name: "Holmenkollstafetten", loc: "Oslo · Stafett · 9. mai", avatars: [{ initials: "KL", color: "#2D5A3D" }] },
-    { name: "Revetal Halvmaraton", loc: "Revetal · 21.0975 km · 14. mai", avatars: [{ initials: "SN", color: "#4A5568" }] },
-    { name: "OBOS Fornebuløpet", loc: "Fornebu · 10 km · 27. mai", avatars: [] },
-    { name: "Oslo Maraton", loc: "Oslo · 42.195 km · 12. sep", avatars: [{ initials: "KL", color: "#2D5A3D" }, { initials: "TH", color: "#8B4513" }] },
-  ];
-
-  const groups = [
-    { name: "Sentrumsløpet", loc: "Oslo · 10 km · 25. apr", runners: [{ n: "Kristine Larsen", g: "Sub 42:00" }, { n: "Thomas Haugen", g: "PR" }, { n: "Sara Nordby", g: "" }] },
-    { name: "Holmenkollstafetten", loc: "Oslo · Stafett · 9. mai", runners: [{ n: "Kristine Larsen", g: "" }, { n: "Thomas Haugen", g: "" }] },
-    { name: "Oslo Maraton", loc: "Oslo · 42.195 km · 12. sep", runners: [{ n: "Kristine Larsen", g: "Sub 3:30" }, { n: "Thomas Haugen", g: "Sub 3:15" }, { n: "Sara Nordby", g: "Fullføre" }] },
-  ];
-
-  return (
-    <div style={{ minHeight: "100vh", background: "#FAFAF7", fontFamily: "'DM Sans', sans-serif", color: "#1A1A1A", overflowX: "hidden" }}>
-      <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
-      <nav style={{
-        position: "sticky", top: 0, zIndex: 100, background: "rgba(250,250,247,0.85)",
-        backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
-        borderBottom: "1px solid rgba(226,224,216,0.6)",
-      }}>
-        <div style={{ maxWidth: 900, margin: "0 auto", padding: "14px 24px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ fontWeight: 700, fontSize: 18, color: "#2D5A3D", letterSpacing: "-0.5px" }}>startlista</span>
-          <button onClick={() => onGetStarted("login")} style={{
-            fontFamily: "'DM Sans', sans-serif", fontSize: 12, fontWeight: 500,
-            padding: "7px 18px", borderRadius: 18, border: "1px solid #E2E0D8",
-            background: "transparent", color: "#7A7A6E", cursor: "pointer",
-          }}>Logg inn</button>
-        </div>
-      </nav>
-
-      <div style={{
-        textAlign: "center", padding: "100px 24px 40px", maxWidth: 700, margin: "0 auto",
-        opacity: heroVisible ? 1 : 0, transform: heroVisible ? "translateY(0)" : "translateY(30px)",
-        transition: "opacity 1s cubic-bezier(0.25, 0.1, 0.25, 1), transform 1s cubic-bezier(0.25, 0.1, 0.25, 1)",
-      }}>
-        <h1 style={{ fontSize: "clamp(40px, 8vw, 56px)", fontWeight: 800, color: "#1A1A1A", letterSpacing: "-2px", lineHeight: 1.05, margin: "0 0 24px" }}>
-          Se hvem som skal<br />løpe hva.
-        </h1>
-        <p style={{ fontSize: "clamp(16px, 3vw, 19px)", color: "#9B9B8E", lineHeight: 1.6, margin: "0 auto 40px", maxWidth: 440 }}>
-          Din og dine løpevenners terminliste.
-        </p>
-        <button onClick={() => onGetStarted("register")} style={{
-          fontFamily: "'DM Sans', sans-serif", fontSize: 15, fontWeight: 600,
-          padding: "15px 40px", borderRadius: 26, border: "none",
-          background: "#2D5A3D", color: "#fff", cursor: "pointer",
-          boxShadow: "0 4px 20px rgba(45,90,61,0.3)",
-          transition: "transform 0.2s ease, box-shadow 0.2s ease",
-        }}
-        onMouseEnter={(e) => { e.target.style.transform = "scale(1.03)"; e.target.style.boxShadow = "0 6px 28px rgba(45,90,61,0.35)"; }}
-        onMouseLeave={(e) => { e.target.style.transform = "scale(1)"; e.target.style.boxShadow = "0 4px 20px rgba(45,90,61,0.3)"; }}
-        >Kom i gang</button>
-        <div style={{ fontSize: 13, color: "#C4C3BB", marginTop: 14 }}>Gratis — ingen abonnement, ingen skjulte kostnader.</div>
-      </div>
-
-      <div style={{
-        display: "flex", justifyContent: "center", padding: "40px 24px 0",
-        opacity: heroVisible ? 1 : 0, transform: heroVisible ? "translateY(0)" : "translateY(50px)",
-        transition: "opacity 1.2s cubic-bezier(0.25, 0.1, 0.25, 1) 0.15s, transform 1.2s cubic-bezier(0.25, 0.1, 0.25, 1) 0.15s",
-      }}>
-        <PhoneMockup glow>
-          <NavBar active="lop" />
-          <div style={{ fontSize: 7, fontWeight: 600, textTransform: "uppercase", letterSpacing: "1px", color: "#9B9B8E", margin: "10px 0 6px" }}>Kommende løp</div>
-          {races.map((r, i) => (
-            <div key={i} style={{ padding: "6px 0", borderBottom: "1px solid #EDECE6", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 9.5, marginBottom: 1, color: "#1A1A1A" }}>{r.name}</div>
-                <div style={{ fontSize: 7.5, color: "#9B9B8E" }}>{r.loc}</div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-                {r.avatars.length > 0 && <AvatarStack avatars={r.avatars} />}
-                <span style={{ color: "#D4D3CC", fontSize: 10 }}>›</span>
-              </div>
-            </div>
-          ))}
-        </PhoneMockup>
-      </div>
-
-      <div style={{ height: 120, background: "linear-gradient(to bottom, #FAFAF7, #fff)" }} />
-
-      <div style={{ background: "#fff", padding: "60px 24px 80px" }}>
-        <FadeIn>
-          <div style={{ maxWidth: 800, margin: "0 auto", display: "flex", alignItems: "center", gap: 56, flexWrap: "wrap", justifyContent: "center" }}>
-            <PhoneMockup>
-              <NavBar active="oversikt" />
-              <div style={{ fontSize: 7, fontWeight: 600, textTransform: "uppercase", letterSpacing: "1px", color: "#9B9B8E", margin: "10px 0 6px" }}>Oversikt</div>
-              {groups.map((group, i) => (
-                <div key={i} style={{ borderBottom: "1px solid #EDECE6", marginBottom: 1 }}>
-                  <div style={{ padding: "6px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 9.5, marginBottom: 1 }}>{group.name}</div>
-                      <div style={{ fontSize: 7.5, color: "#9B9B8E" }}>{group.loc}</div>
-                    </div>
-                    <span style={{ color: "#D4D3CC", fontSize: 10 }}>›</span>
-                  </div>
-                  <div style={{ paddingBottom: 4 }}>
-                    {group.runners.map((r, j) => (
-                      <div key={j} style={{ padding: "2.5px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span style={{ fontSize: 8, color: "#7A7A6E" }}>{r.n}</span>
-                        {r.g && <span style={{ fontSize: 6.5, fontWeight: 500, color: "#2D5A3D", background: "#EFF5F0", padding: "1px 5px", borderRadius: 4 }}>{r.g}</span>}
-                      </div>
-                    ))}
+    <div style={{ padding: "0 0 88px" }}>
+      <h2 style={{ fontSize: "clamp(30px, 7vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "0 0 10px" }}>Kommende løp. <span style={{ color: T3 }}>Og hvor mange som skal dit.</span></h2>
+      <p style={{ fontSize: 15, color: T2, lineHeight: 1.55, margin: "0 0 22px" }}>Lag en gratis konto for å se hvem som løper.</p>
+      <input type="search" aria-label="Søk etter løp" placeholder="Søk etter løp eller sted..." value={query} onChange={(e) => { setQuery(e.target.value); setLimit(8); }} style={{ ...input, marginBottom: 14 }} />
+      <section style={{ ...glass, borderRadius: 22, padding: "8px 20px" }} aria-busy={!races}>
+        {!races && <div style={{ height: 420 }} />}
+        {races && !hits.length && <div style={{ fontSize: 14, color: T2, padding: "18px 0" }}>Ingen kommende løp passer til «{query.trim()}».</div>}
+        {hits.slice(0, limit).map((r, i) => {
+          const [y, m, d] = r.date.split("-");
+          const isOpen = open === r.id;
+          const site = safeUrl(r.website);
+          return (
+            <div key={r.id} style={{ borderTop: i ? "1px solid " + LINE : "none" }}>
+              <button onClick={() => setOpen(isOpen ? null : r.id)} aria-expanded={isOpen} style={{ fontFamily: FONT, color: T1, background: "none", border: "none", width: "100%", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", gap: 14, padding: "12px 0" }}>
+                <span style={{ width: 34, textAlign: "center", flexShrink: 0 }}><span style={{ ...bigNumber, fontSize: 23, display: "block" }}>{Number(d)}</span><span style={{ fontSize: 11, color: T2 }}>{MONTHS[Number(m) - 1]}</span></span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ ...oneLine, fontSize: 15, fontWeight: 600, letterSpacing: "-0.2px" }}>{r.name}</span>
+                  <span style={{ ...oneLine, fontSize: 12, color: T2, marginTop: 2 }}>{[r.location.trim(), r.distance, y].join(" · ")}</span>
+                </span>
+                {r.runners > 0
+                  ? <span style={{ flexShrink: 0 }}><span style={{ ...bigNumber, fontSize: 21 }}>{r.runners}</span><span style={{ fontSize: 11, color: T2, marginLeft: 4 }}>{r.runners === 1 ? "løper" : "løpere"}</span></span>
+                  : hadLast(r) && <span style={{ flexShrink: 0, fontSize: 12, color: T2 }}>{r.last_runners} i {r.last_year}</span>}
+              </button>
+              {isOpen && (
+                <div style={{ padding: "2px 0 18px 48px" }}>
+                  <div style={{ fontSize: 14, color: T2, lineHeight: 1.5, marginBottom: 14 }}>{(hadLast(r) ? runnersText(r.last_runners) + " hadde det på lista i " + r.last_year + ". " : "") + (r.runners > 0 ? "Lag konto for å se hvem som skal løpe, og hvilke mål de har." : hadLast(r) ? "Lag konto for å se hvem, og bli den første i " + y + "." : "Ingen har lagt til dette løpet ennå. Bli den første!")}</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    <button onClick={() => onGetStarted("register", r)} style={{ ...primary, ...small }}>Lag konto</button>
+                    <button onClick={() => onGetStarted("login", r)} style={{ ...secondary, ...small }}>Jeg har konto</button>
+                    <ShareButton race={r} style={small} />
+                    {site && <a href={site} target="_blank" rel="noopener noreferrer" style={{ ...secondary, ...small, textDecoration: "none" }}>Løpets nettside ↗</a>}
                   </div>
                 </div>
-              ))}
-            </PhoneMockup>
-            <div style={{ flex: 1, minWidth: 260 }}>
-              <FadeIn delay={0.15}>
-                <h2 style={{ fontSize: "clamp(26px, 5vw, 36px)", fontWeight: 800, letterSpacing: "-1px", lineHeight: 1.1, margin: "0 0 16px" }}>Følg vennene dine.</h2>
-                <p style={{ fontSize: 16, color: "#9B9B8E", lineHeight: 1.7, margin: 0 }}>Se hvilke løp de planlegger og hvilke mål de har satt seg. Finn noen å dra sammen med.</p>
-              </FadeIn>
+              )}
             </div>
+          );
+        })}
+        {hits.length > limit && <div style={{ padding: 12, paddingLeft: 0 }}><button onClick={() => setLimit(limit + 20)} style={{ ...secondary, ...small }}>Vis flere ({hits.length - limit} til)</button></div>}
+      </section>
+    </div>
+  );
+}
+
+// Løpene som vekker mest nysgjerrighet: flest påmeldte nå, og flest forrige gang. Ett kort per løpsnavn.
+function pickTeasers(races) {
+  const seen = new Set();
+  const score = (r) => r.runners * 3 + (r.last_runners || 0);
+  return races.filter((r) => r.runners > 1 || hadLast(r)).sort((a, b) => score(b) - score(a))
+    .filter((r) => !seen.has(r.name.trim()) && seen.add(r.name.trim())).slice(0, 6);
+}
+
+export default function Landing({ onGetStarted: start }) {
+  // Går gjesten fra et bestemt løp til registrering, åpnes det løpet når kontoen er klar
+  const onGetStarted = (mode, race) => { if (race) rememberRace(race.id); start(mode, race && race.name.trim()); };
+  const [runners, setRunners] = useState(null);
+  const [races, setPublicRaces] = useState([]);
+  const [sharedId] = useState(invitedRace);
+  const [turn, setTurn] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const invited = races.find((r) => r.id === sharedId);
+  const teasers = pickTeasers(races);
+  const teaser = invited || teasers[turn % teasers.length] || races[0];
+  const wrap = { maxWidth: 1040, margin: "0 auto", padding: "0 20px", boxSizing: "border-box" };
+  return (
+    <div style={{ minHeight: "100vh", fontFamily: FONT, color: T1 }}>
+      <Backdrop />
+      <style>{`
+        .hero{display:grid;gap:52px;padding:28px 0 72px}
+        .inside{display:grid;gap:26px;padding:0 0 88px}
+        .hero>*,.inside>*{min-width:0}
+        .steps{display:grid;gap:14px}
+        button:focus-visible,a:focus-visible{outline:2px solid ${ACCENT};outline-offset:3px}
+        @media(min-width:900px){.hero{grid-template-columns:1.05fr 1fr;align-items:center;gap:64px;padding:72px 0 104px}.teaser{order:2}.inside{grid-template-columns:1fr 1fr;align-items:center;gap:64px}.steps{grid-template-columns:repeat(3,1fr)}}
+      `}</style>
+
+      <header style={{ ...wrap, paddingTop: "calc(18px + env(safe-area-inset-top))", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span style={{ fontWeight: 700, fontSize: 18, letterSpacing: "-0.5px" }}>startlista</span>
+        <button onClick={() => onGetStarted("login")} style={{ ...secondary, fontSize: 13, padding: "9px 20px" }}>Logg inn</button>
+      </header>
+
+      <main style={wrap}>
+        <div className="hero">
+          <div className="teaser">{teaser ? <Teaser key={teaser.id} race={teaser} invited={!!invited} onGetStarted={onGetStarted} onNext={!invited && teasers.length > 1 ? () => setTurn(turn + 1) : null} /> : !loaded && <div aria-hidden="true" style={{ ...glass, borderRadius: 24, height: 390 }} />}</div>
+          <div>
+            <h1 style={{ fontSize: "clamp(44px, 11vw, 72px)", fontWeight: 500, letterSpacing: "-0.045em", lineHeight: 1.02, margin: "0 0 22px" }}>Se hvem som skal <span style={{ color: T3 }}>løpe hva.</span></h1>
+            <p style={{ fontSize: 18, color: T2, lineHeight: 1.55, margin: "0 0 32px", maxWidth: 420 }}>Din og dine løpevenners terminliste. Planlegg sesongen, og finn noen å dra sammen med.</p>
+            <button onClick={() => onGetStarted("register")} style={{ ...primary, fontSize: 16, padding: "15px 34px", borderRadius: 30 }}>Kom i gang</button>
+            <div style={{ fontSize: 13, color: T2, marginTop: 14 }}>{runners ? runners + " løpere er allerede med. " : ""}Gratis, og tar under ett minutt.</div>
           </div>
-        </FadeIn>
-      </div>
-
-      <div style={{ height: 40, background: "linear-gradient(to bottom, #fff, #FAFAF7)" }} />
-
-      <div style={{ padding: "80px 24px", maxWidth: 700, margin: "0 auto" }}>
-        <FadeIn>
-          <h2 style={{ fontSize: "clamp(26px, 5vw, 36px)", fontWeight: 800, letterSpacing: "-1px", textAlign: "center", margin: "0 0 56px" }}>Tre steg. Ett minutt.</h2>
-        </FadeIn>
-        <div style={{ display: "flex", gap: 24, flexWrap: "wrap", justifyContent: "center" }}>
-          {[
-            { num: "1", title: "Opprett profil", desc: "Fornavn, etternavn og by." },
-            { num: "2", title: "Legg til løp", desc: "Velg fra listen eller legg til egne." },
-            { num: "3", title: "Følg venner", desc: "Se hva de planlegger." },
-          ].map((step, i) => (
-            <FadeIn key={i} delay={i * 0.1} style={{ flex: 1, minWidth: 170, textAlign: "center" }}>
-              <div style={{
-                width: 48, height: 48, borderRadius: "50%", background: "#1A1A1A", color: "#fff",
-                fontSize: 20, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center",
-                margin: "0 auto 18px",
-              }}>{step.num}</div>
-              <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>{step.title}</div>
-              <div style={{ fontSize: 14, color: "#9B9B8E", lineHeight: 1.5 }}>{step.desc}</div>
-            </FadeIn>
-          ))}
         </div>
-      </div>
 
-      <div style={{ background: "#fff", padding: "100px 24px" }}>
-        <FadeIn>
-          <div style={{ maxWidth: 560, margin: "0 auto", textAlign: "center" }}>
-            <div style={{ fontSize: "clamp(22px, 4.5vw, 32px)", fontWeight: 700, color: "#1A1A1A", lineHeight: 1.35, margin: "0 0 20px", letterSpacing: "-0.5px" }}>
-              «Skal du løpe Drammen10K?»
-            </div>
-            <div style={{ fontSize: 16, color: "#9B9B8E", lineHeight: 1.7, margin: 0 }}>
-              Du har sikkert spurt noen det spørsmålet. Med startlista trenger du ikke spørre — du ser det med én gang.
-            </div>
+        <OpenRaces onGetStarted={onGetStarted} onRunners={setRunners} onRaces={setPublicRaces} onDone={() => setLoaded(true)} />
+
+        <div className="inside">
+          <div>
+            <h2 style={{ fontSize: "clamp(30px, 7vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "0 0 14px" }}>Slik ser det ut <span style={{ color: T3 }}>på innsiden.</span></h2>
+            <p style={{ fontSize: 16, color: T2, lineHeight: 1.55, margin: 0, maxWidth: 420 }}>Nedtelling til neste løp, hvem som skal dit, og hvilken tid de sikter mot. Finn noen med samme mål som deg.</p>
           </div>
-        </FadeIn>
-      </div>
+          <Card title="Neste løp" badge="Eksempel">
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8, margin: "16px 0 16px" }}><span style={{ ...bigNumber, fontSize: 84, marginLeft: -4 }}>42</span><span style={{ fontSize: 17, fontWeight: 500 }}>dager</span></div>
+            <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: "-0.3px", marginBottom: 10 }}>Oslo Maraton</div>
+            {RUNNERS.map(([i, c, n, g]) => (
+              <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", borderTop: "1px solid " + LINE }}>
+                <span style={{ width: 30, height: 30, borderRadius: "50%", background: c, fontSize: 11, fontWeight: 600, display: "grid", placeItems: "center" }}>{i}</span>
+                <span style={{ flex: 1, fontSize: 14, fontWeight: 500 }}>{n}</span><span style={{ fontSize: 13, color: ACCENT }}>{g}</span>
+              </div>
+            ))}
+          </Card>
+        </div>
 
-      <div style={{ textAlign: "center", padding: "80px 24px 100px" }}>
-        <FadeIn>
-          <h2 style={{ fontSize: "clamp(32px, 6vw, 44px)", fontWeight: 800, letterSpacing: "-1.5px", margin: "0 0 16px" }}>Klar?</h2>
-          <p style={{ fontSize: 16, color: "#9B9B8E", margin: "0 0 36px" }}>Det tar under ett minutt.</p>
-          <button onClick={() => onGetStarted("register")} style={{
-            fontFamily: "'DM Sans', sans-serif", fontSize: 16, fontWeight: 600,
-            padding: "16px 48px", borderRadius: 28, border: "none",
-            background: "#2D5A3D", color: "#fff", cursor: "pointer",
-            boxShadow: "0 4px 20px rgba(45,90,61,0.3)",
-            transition: "transform 0.2s ease, box-shadow 0.2s ease",
-          }}
-          onMouseEnter={(e) => { e.target.style.transform = "scale(1.03)"; e.target.style.boxShadow = "0 6px 28px rgba(45,90,61,0.35)"; }}
-          onMouseLeave={(e) => { e.target.style.transform = "scale(1)"; e.target.style.boxShadow = "0 4px 20px rgba(45,90,61,0.3)"; }}
-          >Opprett konto</button>
-          <div style={{ fontSize: 13, color: "#C4C3BB", marginTop: 14 }}>Gratis — ingen abonnement, ingen skjulte kostnader.</div>
-        </FadeIn>
-      </div>
+        <div style={{ padding: "8px 0 88px" }}>
+          <h2 style={{ fontSize: "clamp(30px, 7vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "0 0 26px" }}>Tre steg. <span style={{ color: T3 }}>Ett minutt.</span></h2>
+          <div className="steps">
+            {[["Opprett profil", "Navn, fylke, e-post og passord. Ikke noe mer."], ["Legg til løp", "Søk i listen, eller legg til egne."], ["Følg venner", "Se hva de planlegger, og hvilke mål de har."]].map(([t, d], i) => (
+              <section key={t} style={{ ...glass, borderRadius: 22, padding: "20px 22px 24px" }}>
+                <div style={{ ...bigNumber, fontSize: 44, marginBottom: 22 }}>{i + 1}</div>
+                <h3 style={{ fontSize: 17, fontWeight: 600, margin: "0 0 6px" }}>{t}</h3>
+                <p style={{ fontSize: 14, color: T2, lineHeight: 1.5, margin: 0 }}>{d}</p>
+              </section>
+            ))}
+          </div>
+        </div>
 
-      <footer style={{ padding: "24px", textAlign: "center", fontSize: 11, color: "#C4C3BB", borderTop: "1px solid #EDECE6" }}>
-        <div>startlista · laget for løpere som vil finne hverandre</div>
-        <div style={{ marginTop: 6 }}><a href="/personvern" style={{ color: "#C4C3BB", textDecoration: "underline" }}>Personvern</a></div>
-      </footer>
+        <div style={{ padding: "0 0 88px", maxWidth: 620 }}>
+          <h2 style={{ fontSize: "clamp(30px, 7vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "0 0 16px" }}>«Skal du løpe Drammen10K?»</h2>
+          <p style={{ fontSize: 17, color: T2, lineHeight: 1.6, margin: "0 0 28px" }}>Du har sikkert spurt noen om det. Med startlista ser du det med én gang. Jo flere venner som er med, jo mer ser du.</p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}><button onClick={() => onGetStarted("register")} style={{ ...primary, fontSize: 16, padding: "15px 34px", borderRadius: 30 }}>Lag konto</button><ShareButton style={{ fontSize: 16, padding: "15px 28px", borderRadius: 30 }} /></div>
+        </div>
+      </main>
+
+      <footer style={{ ...wrap, paddingBottom: "calc(28px + env(safe-area-inset-bottom))", fontSize: 12, color: T2 }}>startlista.no – Hva er ditt neste løp? · <a href="/personvern" style={{ color: T2 }}>Personvern</a></footer>
     </div>
   );
 }
