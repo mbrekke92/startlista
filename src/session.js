@@ -1,4 +1,4 @@
-import { supabase } from "./supabase.js";
+import { supabase, onLostLogin } from "./supabase.js";
 
 // Husker innloggingen også når nettleseren har slettet den lokale kopien. Se api/session.js.
 const call = (method, body) => fetch("/api/session", {
@@ -35,3 +35,10 @@ export async function loadSession() {
   pending = pending || restore().catch(() => null);
   return pending;
 }
+
+// Blir noe avvist fordi innloggingen er borte, hentes den fram igjen og det samme prøves på nytt
+let recovering = null;
+onLostLogin(() => {
+  recovering = recovering || restore().then((s) => (s ? s.access_token : null)).finally(() => { recovering = null; });
+  return recovering;
+});

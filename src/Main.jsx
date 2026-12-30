@@ -445,6 +445,12 @@ export default function Main({ session }) {
   // Sant hvis lagringen feilet. Da vises en melding, og skjermen skal ikke endres.
   var failed = function(res) {
     if (!res || !res.error) return false;
+    if (res.status === 401) {
+      // Innloggingen er borte. Si det som det er, og gå til innloggingen i stedet for å be om bedre nett.
+      toast("Du er logget ut. Logg inn igjen for å lagre.", 4000);
+      setTimeout(function() { supabase.auth.signOut({ scope: "local" }); }, 2500);
+      return true;
+    }
     toast("Kunne ikke lagre. Sjekk nettet og prøv igjen.", 3500);
     return true;
   };
