@@ -50,7 +50,7 @@ function Overlay({ urls, hint, onClose, children }) {
     return () => { document.removeEventListener("keydown", key); document.body.style.overflow = before; };
   }, []);
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Del bildet" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(8,12,20,0.72)", overflowY: "auto", display: "flex", fontFamily: FONT, color: T1 }}>
+    <div role="dialog" aria-modal="true" aria-label="Del bildet" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(10,9,11,0.72)", overflowY: "auto", display: "flex", fontFamily: FONT, color: T1 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ ...solidGlass, borderRadius: 26, padding: 20, margin: "auto", width: "min(calc(100% - 32px), 380px)", boxSizing: "border-box" }}>
         <div style={{ display: "flex", gap: 12, overflowX: "auto", justifyContent: urls.length > 1 ? "flex-start" : "center", minHeight: "min(52vh, 480px)" }}>
           {urls.map((u, i) => <img key={u} src={u} alt={"Bilde " + (i + 1) + " av " + urls.length} style={{ height: "min(52vh, 480px)", borderRadius: 16, border: "1px solid " + EDGE, flexShrink: 0 }} />)}

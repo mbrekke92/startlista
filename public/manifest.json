@@ -5,8 +5,8 @@
   "description": "Din og dine løpevenners terminliste",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#222B3B",
-  "theme_color": "#3A4559",
+  "background_color": "#2B292C",
+  "theme_color": "#4A4140",
   "icons": [
     {
       "src": "/icon-192.png",

@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { supabase, fetchAll } from "./supabase.js";
 import ShareSeason, { ShareOne, Tick } from "./ShareSeason.jsx";
 import { capitalize, capitalizeName, matchesAll, safeUrl, raceKey, findKnownRace } from "./text.js";
-import { InviteRace, InviteCard, inviteBox } from "./InviteRace.jsx";
+import { InviteRace, InviteCard, inviteBox, nameList } from "./InviteRace.jsx";
 import { raceResults } from "./results.js";
 import { raceGroups, distanceText, distanceKm, findDistance, cleanDistance } from "./groups.js";
 import { buildNews } from "./news.js";
@@ -32,7 +32,7 @@ const getInitials = (first, last) => {
   return ((first || "")[0] || "").toUpperCase() + ((last || "")[0] || "").toUpperCase();
 };
 
-// Dempede blå- og grønntoner som hører sammen med bakgrunnen
+// Dempede blå- og grønntoner, så initialene skiller seg fra den varme grå bakgrunnen
 const COLORS = ["#4A6186","#437380","#4C7A6C","#5A6B94"];
 const colorFor = (id) => COLORS[id.charCodeAt(0) % COLORS.length];
 
@@ -280,6 +280,7 @@ export default function Main({ session }) {
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const navIdx = useRef(0);
   const sharedId = useRef(null);
+  const resume = useRef(null);
   const onPop = useRef(null);
   const openShared = useRef(null);
   const toastTimer = useRef(null);
@@ -372,9 +373,16 @@ export default function Main({ session }) {
 
   // Nettleserens tilbakeknapp. Må ligge før all tidlig retur, ellers krasjer React når lastingen er ferdig.
   useEffect(function() {
-    sharedId.current = sharedRace();
-    window.history.replaceState({ sl: true, idx: 0, view: "races" }, "", "/");
-    navIdx.current = 0;
+    // Oppdaterer man siden, ligger stedet man var fortsatt i historikken. Da blir man værende der.
+    var was = window.history.state;
+    if (was && was.sl && was.view) {
+      resume.current = was;
+      navIdx.current = was.idx || 0;
+    } else {
+      sharedId.current = sharedRace();
+      window.history.replaceState({ sl: true, idx: 0, view: "races" }, "", "/");
+      navIdx.current = 0;
+    }
     var handler = function(e) { if (onPop.current) onPop.current(e.state); };
     window.addEventListener("popstate", handler);
     return function() { window.removeEventListener("popstate", handler); };
@@ -398,7 +406,8 @@ export default function Main({ session }) {
     }, function() {});
     return function() { gone = true; };
   }, [editKey]);
-  useEffect(function() { if (ready && openShared.current) openShared.current(); }, [ready]);
+  // Før skjermen tegnes, så forsiden ikke blinker forbi
+  useLayoutEffect(function() { if (ready && openShared.current) openShared.current(); }, [ready]);
 
   if (loadError) {
     return (
@@ -775,7 +784,7 @@ export default function Main({ session }) {
     setFeedbackText("");
     toast("Takk! Tilbakemeldingen er sendt.");
   };
-  var handleLogout = async function() { await supabase.auth.signOut(); };
+  var handleLogout = async function() { await supabase.auth.signOut(); window.history.replaceState({}, "", "/"); };
 
   var togglePrivate = async function() {
     if (savingPrivacy) return;
@@ -842,6 +851,14 @@ export default function Main({ session }) {
   var goPeople = function(query) { setPeopleQuery(typeof query === "string" ? query : ""); setPeopleFylke(""); setPeopleLimit(20); go({ view: "people" }); };
   // Kom hit fra en delt lenke: åpne løpet når dataene er på plass
   openShared.current = function() {
+    var was = resume.current;
+    resume.current = null;
+    if (was && was.view !== "races") {
+      var found = was.view === "race" ? races.some(function(r) { return r.id === was.rid; }) : was.view === "profile" ? profiles.some(function(p) { return p.id === was.pid; }) : true;
+      if (found) show(was);
+      else { window.history.replaceState({ sl: true, idx: navIdx.current, view: "races" }, "", "/"); }
+      return;
+    }
     var id = sharedId.current;
     if (!id) return;
     sharedId.current = null;
@@ -1014,7 +1031,7 @@ export default function Main({ session }) {
     return (
       <div style={{ display: "flex", alignItems: "center" }}>
         {participants.slice(0, max).map(function(p, i) {
-          return <div key={p.id} style={{ width: 26, height: 26, borderRadius: "50%", background: colorFor(p.id), color: "#fff", fontSize: 10, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", marginLeft: i > 0 ? -4 : 0, border: "2px solid #35405A", fontFamily: FONT }}>{getInitials(p.first_name, p.last_name)}</div>;
+          return <div key={p.id} style={{ width: 26, height: 26, borderRadius: "50%", background: colorFor(p.id), color: "#fff", fontSize: 10, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", marginLeft: i > 0 ? -4 : 0, border: "2px solid #3B393D", fontFamily: FONT }}>{getInitials(p.first_name, p.last_name)}</div>;
         })}
         {participants.length > max && <span style={{ fontSize: 11, fontWeight: 500, color: T3, marginLeft: 4 }}>+{participants.length - max}</span>}
       </div>
@@ -1089,11 +1106,10 @@ export default function Main({ session }) {
     return <button onClick={function(e) { e.stopPropagation(); toggleFollow(p.id); }} aria-label={(isFollowing ? "Slutt å følge " : "Følg ") + fullName(p)} style={{ ...pill(isFollowing, true), ...(isFollowing ? { background: "transparent", border: "1px solid #fff" } : {}), flexShrink: 0 }}>{isFollowing ? "Følger" : "Følg"}</button>;
   };
   var oneLine = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-  var personRow = function(p, line, white, rank) {
+  var personRow = function(p, line, white) {
     return (
       <div key={p.id} style={{ padding: white ? "9px 14px" : "12px 0", borderBottom: "1px solid " + LINE, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div onClick={function() { openProfile(p); }} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
-          {rank && <span style={{ ...bigNumber, fontSize: 21, width: 24, textAlign: "center", flexShrink: 0, color: rank === 1 ? ACCENT : T1 }}>{rank}</span>}
           {Av({ p: p, size: white ? 30 : 36, fontSize: white ? 11 : 13 })}
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600, fontSize: 14, letterSpacing: "-0.2px", ...oneLine }}>{fullName(p)}{p.id === userId && <span style={{ fontWeight: 400, color: T2 }}> (deg)</span>}</div>
@@ -1257,7 +1273,7 @@ export default function Main({ session }) {
         .carousel-arrows{display:none}
         button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid ${ACCENT};outline-offset:2px}
         button{font-family:inherit}
-        ::placeholder{color:rgba(255,255,255,.6);opacity:1} option{background:#263042;color:#fff}
+        ::placeholder{color:rgba(255,255,255,.6);opacity:1} option{background:#29282C;color:#fff}
         @media(hover:hover){.race-item:hover{background:rgba(255,255,255,.04)}}
         @media(min-width:960px){
           .page,.top{padding-left:0;padding-right:0;max-width:720px}
@@ -1288,7 +1304,7 @@ export default function Main({ session }) {
           Avatar={Av} onSend={function(ids) { return sendInvites(race, ids); }} onShare={function() { shareRace(race); }} onClose={function() { setInviteFor(null); }} />;
       })()}
       {shareOne && <ShareOne name={fullName(profile)} item={shareOne} today={today} onClose={function() { setShareId(null); }} />}
-      <nav className="nav" aria-label="Hovedmeny" style={{ ...glass, background: "rgba(24,31,44,0.72)", boxShadow: "0 12px 40px rgba(4,7,13,0.5)" }}>
+      <nav className="nav" aria-label="Hovedmeny" style={{ ...glass, background: "rgba(30,29,32,0.74)", boxShadow: "0 12px 40px rgba(6,5,7,0.5)" }}>
         {[{ label: "Løp", v: "races", action: goRaces, d: "M5 21V4m0 1c4-2.5 7 2.5 14 0v9c-7 2.5-10-2.5-14 0" }, { label: "Oversikt", v: "feed", action: goFeed, d: "M4 6.5h16v13H4zM4 10.5h16M8.500 4v4M15.500 4v4" }, { label: "Løpere", v: "people", action: function() { goPeople(); }, d: "M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.4-3.600 3-5.500 6.500-5.500s6.100 1.900 6.500 5.500M16 5a3.300 3.300 0 0 1 0 6.200M18 14.900c2 .8 3.200 2.500 3.500 5.100" }, { label: "Profil", v: "myprofile", action: function() { openProfile(profile); }, d: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20.500c.6-4 3.500-6 7.500-6s6.900 2 7.500 6" }].map(function(tab) {
           var isA = view === tab.v || (tab.v === "myprofile" && view === "profile" && selectedProfile && selectedProfile.id === userId);
           return <button key={tab.v} className="tab" aria-current={isA ? "page" : undefined} onClick={tab.action} style={{ fontFamily: FONT, color: isA ? INK : T1, background: isA ? "#fff" : "transparent" }}><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={tab.d} /></svg>{tab.label}</button>;
@@ -1300,20 +1316,29 @@ export default function Main({ session }) {
         {view === "races" && (function() {
           var ahead = grouped(races.filter(function(x) { return x.date >= today; }));
           var hasRaces = myEntries.some(function(e) { return races.some(function(x) { return x.id === e.race_id && x.date >= today; }); });
-          var ranked = ahead.map(function(x) { return { race: x, total: entriesOf(x.id).length }; }).sort(function(a, b) { return b.total - a.total; });
-          var starters = hasRaces ? [] : ranked.filter(function(x) { return x.total >= 3; }).slice(0, 4);
           var showHero = hero && !hero.isPopular;
           var heroGoal = showHero && hero.isOwn ? (myEntries.find(function(e) { return e.race_id === hero.race.id; }) || {}).goal : "";
           var heroFriends = showHero ? friendsIn(hero.race.id).filter(function(p) { return p.id !== userId; }) : [];
           var others = function(id) { return friendsIn(id).filter(function(p) { return p.id !== userId; }); };
-          var following = ahead.filter(function(x) { return others(x.id).length > 0 && !(showHero && sameRace(x, hero.race)); });
-          var popular = ranked.filter(function(x) { return x.total >= 2; }).slice(0, 3);
+          // Løp andre har lagt til: først dem du følger, etter dato. Så resten, med flest løpere først.
+          var runnersIn = function(id) {
+            var ps = entriesOf(id).filter(function(e) { return e.user_id !== userId; }).map(function(e) { return profiles.find(function(p) { return p.id === e.user_id; }); }).filter(Boolean);
+            return ps.sort(function(a, b) { return followingIds.includes(b.id) - followingIds.includes(a.id); });
+          };
+          var withOthers = ahead.filter(function(x) { return !(showHero && sameRace(x, hero.race)); }).map(function(x) { return { race: x, people: runnersIn(x.id) }; }).filter(function(x) { return x.people.length; });
+          var byFollowed = withOthers.filter(function(x) { return followingIds.includes(x.people[0].id); });
+          var byRest = withOthers.filter(function(x) { return !byFollowed.includes(x); }).sort(function(a, b) { return b.people.length - a.people.length || a.race.date.localeCompare(b.race.date); });
+          var othersShown = showAllRaces ? [byFollowed, byRest] : [byFollowed.slice(0, 5), byRest.slice(0, Math.max(3, 6 - byFollowed.length))];
+          var othersRow = function(x, i, l) {
+            var add = <button onClick={function(e) { e.stopPropagation(); if (groupOf(x.race).distances.length > 1) openRace(x.race.id); else addRaceToMyList(x.race.id); }} aria-label={"Legg til " + x.race.name} style={{ ...pill(false, true), flexShrink: 0 }}>Legg til</button>;
+            return raceRow(x.race, hasRaces ? <AvStack participants={x.people} /> : add, nameList(x.people), i === l.length - 1);
+          };
           var knownPeople = getPeopleSuggestions().slice(0, 3);
           var top = popularIds.map(function(id) { return profiles.find(function(p) { return p.id === id; }); }).filter(Boolean);
           var again = racesAgain({ userId: userId, today: today, races: races, entries: entries, groupOf: groupOf, hidden: againHidden.concat(incoming.map(function(x) { return x.group; })) });
           var picked = again.filter(function(x) { return againPicked.includes(x.id); });
           var againIds = again.map(function(x) { return x.id; });
-          var sug = getRaceSuggestions().filter(function(x) { var g = groupOf(x.race).id; return !againIds.includes(g) && !incoming.some(function(q) { return q.group === g; }); });
+          var sug = getRaceSuggestions().filter(function(x) { var g = groupOf(x.race).id; return !againIds.includes(g) && !incoming.some(function(q) { return q.group === g; }) && !othersShown.some(function(l) { return l.some(function(q) { return q.race.id === g; }); }); });
           var upcoming = ahead.filter(function(x) { return !(showHero && sameRace(x, hero.race)); });
           var types = RACE_TYPES.filter(function(t) { return upcoming.some(function(x) { return x.type === t[0]; }); });
           var matching = typeFilter ? upcoming.filter(function(x) { return x.type === typeFilter; }) : upcoming;
@@ -1391,10 +1416,14 @@ export default function Main({ session }) {
 
               <div className="cols">
                 <div className="col">
-                  {starters.length > 0 && panel("Mange skal hit", null, <div>{starters.map(function(x, i) {
-                    return raceRow(x.race, <button onClick={function(e) { e.stopPropagation(); if (groupOf(x.race).distances.length > 1) openRace(x.race.id); else addRaceToMyList(x.race.id); }} aria-label={"Legg til " + x.race.name} style={pill(false, true)}>Legg til</button>, raceLocation(x.race) + " · " + x.total + " påmeldt", i === starters.length - 1);
-                  })}</div>, "o1")}
                   {showHero && countdownPanel(hero.race, hero.isOwn ? "Neste løp" : "Neste blant dem du følger", heroGoal, heroFriends, entriesOf(hero.race.id).length + " påmeldt" + (heroFriends.length ? " · " + heroFriends.length + " du følger" : ""), "o1")}
+                  {withOthers.length > 0 && panel("Dette skal andre løpe", null, <div>
+                    {byFollowed.length > 0 && <div style={{ fontSize: 13, fontWeight: 600, margin: "2px 0 4px" }}>Dem du følger</div>}
+                    {othersShown[0].map(othersRow)}
+                    {byRest.length > 0 && byFollowed.length > 0 && <div style={{ fontSize: 13, fontWeight: 600, margin: "18px 0 4px" }}>Andre på startlista</div>}
+                    {othersShown[1].map(othersRow)}
+                    {!showAllRaces && withOthers.length > othersShown[0].length + othersShown[1].length && more("Se alle (" + withOthers.length + ")", function() { setShowAllRaces(true); })}
+                  </div>, "o2")}
                   {upcoming.length > 0 && panel("Kommende løp", null, <div>
                     {types.length > 1 && <TypeChips types={types} value={typeFilter} onChange={function(v) { setTypeFilter(v); setAheadLimit(6); }} />}
                     {other.map(function(x, i) { return raceRow(x, friendsIn(x.id).length ? <AvStack participants={friendsIn(x.id)} /> : null, null, i === other.length - 1); })}
@@ -1403,22 +1432,17 @@ export default function Main({ session }) {
                       {matching.length > aheadLimit && <button onClick={function() { setAheadLimit(aheadLimit + 20); }} style={pill(false, false)}>Vis flere ({matching.length - aheadLimit})</button>}
                       <button onClick={function(e) { e.stopPropagation(); window.scrollTo({ top: 0, behavior: "smooth" }); var el = document.getElementById("main-search"); if (el) el.focus({ preventScroll: true }); }} style={pill(false, false)}>Søk etter løp</button>
                     </div>
-                  </div>, "o3")}
+                  </div>, "o4")}
                   {sug.length > 0 && panel("Forslag til løp", null, <div>{sug.map(function(x, i) {
                     var right = !hasRaces ? <button onClick={function(e) { e.stopPropagation(); addRaceToMyList(x.race.id); }} aria-label={"Legg til " + x.race.name} style={{ ...pill(false, true), flexShrink: 0 }}>Legg til</button> : x.total > 0 ? countLabel(x.total) : <span aria-hidden="true" style={{ color: T3 }}>›</span>;
                     return raceRow(x.race, right, displayDistance(x.race.distance) + " · " + suggestionReason(x), i === sug.length - 1);
-                  })}</div>, showHero || starters.length ? "o7" : "o1")}
-                  {following.length > 0 && panel("Løp fra dem du følger", following.length + " løp", <div>
-                    {(showAllRaces ? following : following.slice(0, 5)).map(function(x, i, l) { return raceRow(x, <AvStack participants={others(x.id)} />, null, i === l.length - 1); })}
-                    {following.length > 5 && !showAllRaces && more("Se alle løp (" + following.length + ")", function() { setShowAllRaces(true); })}
-                  </div>, "o8")}
+                  })}</div>, showHero || withOthers.length ? "o7" : "o1")}
                 </div>
                 <div className="col">
-                  {seasonPanel("o2")}
-                  {knownPeople.length > 0 && panel("Løpere du kanskje kjenner", null, <div>{knownPeople.map(function(x) { return personRow(x.profile, x.reason); })}{more("Finn flere løpere", function() { goPeople(); })}</div>, "o4")}
-                  {popular.length > 0 && panel("Populære løp", null, <div>{popular.map(function(x, i) { return raceRow(x.race, countLabel(x.total), null, i === popular.length - 1); })}</div>, "o5")}
-                  {top.length >= 3 && panel(top.length === 10 ? "Topp 10 løpere" : "Populære løpere", null, <div>
-                    {(showAllTopRunners ? top : top.slice(0, 3)).map(function(p, i) { return personRow(p, p.city || "", false, i + 1); })}
+                  {seasonPanel("o3")}
+                  {knownPeople.length > 0 && panel("Løpere du kanskje kjenner", null, <div>{knownPeople.map(function(x) { return personRow(x.profile, x.reason); })}{more("Finn flere løpere", function() { goPeople(); })}</div>, "o5")}
+                  {top.length >= 3 && panel("Mest fulgt", null, <div>
+                    {(showAllTopRunners ? top : top.slice(0, 3)).map(function(p) { return personRow(p, p.city || ""); })}
                     {top.length > 3 && !showAllTopRunners && more("Se alle (" + top.length + ")", function() { setShowAllTopRunners(true); })}
                   </div>, "o6")}
                 </div>
@@ -1525,7 +1549,7 @@ export default function Main({ session }) {
                 {selectedProfile.id === userId && (
                   <div onClick={function() { setShowFollowing(!showFollowing); }} style={{ flex: 1, ...gCard, ...(showFollowing ? { background: "#fff" } : {}), borderRadius: 18, padding: "16px 10px 13px", textAlign: "center", cursor: "pointer" }}>
                     <div style={{ ...bigNumber, fontSize: 34, color: showFollowing ? INK : T1 }}>{followingIds.length}</div>
-                    <div style={{ fontSize: 11, color: showFollowing ? "rgba(20,26,36,0.68)" : T2, marginTop: 2 }}>følger</div>
+                    <div style={{ fontSize: 11, color: showFollowing ? "rgba(27,27,31,0.68)" : T2, marginTop: 2 }}>følger</div>
                   </div>
                 )}
               </div>
@@ -2088,10 +2112,10 @@ export default function Main({ session }) {
                           return <div key={et.nr} onClick={function() { setEtappeFilter(isActive ? null : et.nr); }} style={{ background: isActive ? "#fff" : "rgba(255,255,255,0.07)", border: "1px solid " + (isActive ? "#fff" : "rgba(255,255,255,0.5)"), borderRadius: 10, padding: "10px 14px", cursor: "pointer", transition: "all 0.15s ease", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                             <div>
                               <span style={{ fontSize: 13, fontWeight: 700, color: isActive ? INK : T1 }}>Etappe {et.nr}</span>
-                              <span style={{ fontSize: 12, color: isActive ? "rgba(20,26,36,0.68)" : T2, marginLeft: 8 }}>{et.dist}</span>
-                              <div style={{ fontSize: 11, color: isActive ? "rgba(20,26,36,0.68)" : T3, marginTop: 2 }}>{et.fra} → {et.til}</div>
+                              <span style={{ fontSize: 12, color: isActive ? "rgba(27,27,31,0.68)" : T2, marginLeft: 8 }}>{et.dist}</span>
+                              <div style={{ fontSize: 11, color: isActive ? "rgba(27,27,31,0.68)" : T3, marginTop: 2 }}>{et.fra} → {et.til}</div>
                             </div>
-                            {count > 0 && <span style={{ fontSize: 11, fontWeight: 600, color: isActive ? INK : ACCENT, background: isActive ? "rgba(20,26,36,0.10)" : ACCENT_SOFT, padding: "2px 8px", borderRadius: 8 }}>{count} {count === 1 ? "løper" : "løpere"}</span>}
+                            {count > 0 && <span style={{ fontSize: 11, fontWeight: 600, color: isActive ? INK : ACCENT, background: isActive ? "rgba(27,27,31,0.10)" : ACCENT_SOFT, padding: "2px 8px", borderRadius: 8 }}>{count} {count === 1 ? "løper" : "løpere"}</span>}
                           </div>;
                         })}
                       </div>
@@ -2114,7 +2138,7 @@ export default function Main({ session }) {
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {tg.map(function(g) {
                       var isActive = tempoFilter && tempoFilter.label === g.label;
-                      return <div key={g.label} onClick={function() { setTempoFilter(isActive ? null : g); }} style={{ background: isActive ? "#fff" : "rgba(255,255,255,0.07)", border: "1px solid " + (isActive ? "#fff" : "rgba(255,255,255,0.5)"), borderRadius: 10, padding: "8px 14px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", transition: "all 0.15s ease" }}><span style={{ fontSize: 13, fontWeight: 600, color: isActive ? INK : T1 }}>{g.label}</span><span style={{ fontSize: 11, color: isActive ? "rgba(20,26,36,0.68)" : T2 }}>{g.count} {g.count === 1 ? "løper" : "løpere"}</span></div>;
+                      return <div key={g.label} onClick={function() { setTempoFilter(isActive ? null : g); }} style={{ background: isActive ? "#fff" : "rgba(255,255,255,0.07)", border: "1px solid " + (isActive ? "#fff" : "rgba(255,255,255,0.5)"), borderRadius: 10, padding: "8px 14px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", transition: "all 0.15s ease" }}><span style={{ fontSize: 13, fontWeight: 600, color: isActive ? INK : T1 }}>{g.label}</span><span style={{ fontSize: 11, color: isActive ? "rgba(27,27,31,0.68)" : T2 }}>{g.count} {g.count === 1 ? "løper" : "løpere"}</span></div>;
                     })}
                   </div>
                   <div style={{ fontSize: 11, color: T3, marginTop: 8 }}>Legg til eller endre din målsetning under <span onClick={function() { openProfile(profile); }} style={{ color: ACCENT, cursor: "pointer", fontWeight: 500 }}>Profil</span></div>
@@ -2140,7 +2164,7 @@ export default function Main({ session }) {
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
                       {fylkeList.map(function(f) {
                         var isActive = fylkeFilter === f.name;
-                        return <div key={f.name} onClick={function() { setFylkeFilter(isActive ? null : f.name); }} style={{ background: isActive ? "#fff" : "rgba(255,255,255,0.07)", border: "1px solid " + (isActive ? "#fff" : "rgba(255,255,255,0.5)"), borderRadius: 10, padding: "6px 12px", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", transition: "all 0.15s ease" }}><span style={{ fontSize: 12, fontWeight: 600, color: isActive ? INK : T1 }}>{f.name}</span><span style={{ fontSize: 10, color: isActive ? "rgba(20,26,36,0.68)" : T2 }}>{f.count}</span></div>;
+                        return <div key={f.name} onClick={function() { setFylkeFilter(isActive ? null : f.name); }} style={{ background: isActive ? "#fff" : "rgba(255,255,255,0.07)", border: "1px solid " + (isActive ? "#fff" : "rgba(255,255,255,0.5)"), borderRadius: 10, padding: "6px 12px", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", transition: "all 0.15s ease" }}><span style={{ fontSize: 12, fontWeight: 600, color: isActive ? INK : T1 }}>{f.name}</span><span style={{ fontSize: 10, color: isActive ? "rgba(27,27,31,0.68)" : T2 }}>{f.count}</span></div>;
                       })}
                     </div>
                   )}
@@ -2266,7 +2290,7 @@ export default function Main({ session }) {
       {addRaceMsg && <div role="status" style={{ position: "fixed", bottom: "calc(104px + env(safe-area-inset-bottom))", left: 0, right: 0, margin: "0 auto", width: "fit-content", maxWidth: "min(90%, 420px)", textAlign: "center", background: "#fff", color: INK, fontSize: 13, fontWeight: 500, padding: "10px 24px", borderRadius: 20, boxShadow: "0 4px 24px rgba(0,0,0,0.2)", border: "1px solid " + LINE, zIndex: 200, fontFamily: FONT, animation: "fadeIn 0.3s ease" }}>{addRaceMsg}</div>}
 
       {showFeedback && (
-        <div onClick={function() { setShowFeedback(false); }} onKeyDown={function(e) { if (e.key === "Escape") setShowFeedback(false); }} style={{ position: "fixed", inset: 0, zIndex: 150, background: "rgba(8,11,18,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+        <div onClick={function() { setShowFeedback(false); }} onKeyDown={function(e) { if (e.key === "Escape") setShowFeedback(false); }} style={{ position: "fixed", inset: 0, zIndex: 150, background: "rgba(10,9,11,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div role="dialog" aria-modal="true" aria-label="Gi tilbakemelding" onClick={function(e) { e.stopPropagation(); }} style={{ ...solidGlass, borderRadius: 24, padding: 24, width: "100%", maxWidth: 420, boxSizing: "border-box" }}>
             <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.3px", marginBottom: 4 }}>Hva kan bli bedre?</div>
             <div style={{ fontSize: 13, color: T2, marginBottom: 14 }}>Ønsker, feil eller ideer. Bare vi som driver startlista leser det.</div>

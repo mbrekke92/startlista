@@ -49,7 +49,7 @@ export function InviteRace({ title, line, soldOut, suggested, find, going, invit
     );
   };
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={"Foreslå " + title} onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(8,12,20,0.72)", display: "flex", padding: "16px 0", boxSizing: "border-box", fontFamily: FONT, color: T1 }}>
+    <div role="dialog" aria-modal="true" aria-label={"Foreslå " + title} onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(10,9,11,0.72)", display: "flex", padding: "16px 0", boxSizing: "border-box", fontFamily: FONT, color: T1 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ ...solidGlass, borderRadius: 26, padding: 20, margin: "auto", width: "min(calc(100% - 32px), 420px)", maxHeight: "100%", boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
           <h2 style={eyebrow}>{sent ? "Forslaget er sendt" : "Foreslå løpet for noen"}</h2>

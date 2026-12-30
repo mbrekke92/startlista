@@ -13,9 +13,9 @@ function sheet() {
   const c = canvas.getContext("2d");
   c.scale(2, 2);
   const base = c.createLinearGradient(W * 0.6, 0, W * 0.4, H);
-  base.addColorStop(0, "#3A4559"); base.addColorStop(0.45, "#263042"); base.addColorStop(1, "#1A2231");
+  base.addColorStop(0, "#3E3A3C"); base.addColorStop(0.45, "#29282C"); base.addColorStop(1, "#1B1B1F");
   c.fillStyle = base; c.fillRect(0, 0, W, H);
-  [[0.2, 1.08, 1, 0.46, "72,94,148", 0.62], [1.08, 0.34, 0.9, 0.48, "74,130,116", 0.6], [0.1, -0.06, 0.95, 0.5, "126,148,184", 0.66]].forEach(([x, y, rx, ry, rgb, a]) => {
+  [[0.2, 1.08, 1, 0.46, "120,80,92", 0.46], [1.08, 0.34, 0.9, 0.48, "92,120,150", 0.40], [0.1, -0.06, 0.95, 0.5, "214,150,110", 0.50]].forEach(([x, y, rx, ry, rgb, a]) => {
     c.save(); c.translate(x * W, y * H); c.scale(rx * W, ry * H);
     const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
     g.addColorStop(0, "rgba(" + rgb + "," + a + ")"); g.addColorStop(0.68, "rgba(" + rgb + ",0)"); g.addColorStop(1, "rgba(" + rgb + ",0)");

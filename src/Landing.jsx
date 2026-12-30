@@ -42,11 +42,11 @@ function ShareButton({ race, style }) {
 // Ukjente løpere: antallet er ekte, men gjester får aldri vite hvem de er
 function Hidden({ count }) {
   const shown = Math.min(count, 5);
-  const dot = { width: 38, height: 38, borderRadius: "50%", boxSizing: "border-box", border: "2px solid #35425A", display: "grid", placeItems: "center", fontSize: 14, fontWeight: 600 };
+  const dot = { width: 38, height: 38, borderRadius: "50%", boxSizing: "border-box", border: "2px solid #3B393D", display: "grid", placeItems: "center", fontSize: 14, fontWeight: 600 };
   return (
     <div aria-hidden="true" style={{ display: "flex", marginBottom: 14 }}>
       {Array.from({ length: shown }, (_, i) => <span key={i} style={{ ...dot, background: ["#4A6186", "#437380", "#4C7A6C", "#5A6B94"][i % 4], marginLeft: i ? -9 : 0 }}>?</span>)}
-      {count > shown && <span style={{ ...dot, width: "auto", minWidth: 38, borderRadius: 19, padding: "0 10px", background: "#2B3648", marginLeft: -9, fontSize: 13 }}>+{count - shown}</span>}
+      {count > shown && <span style={{ ...dot, width: "auto", minWidth: 38, borderRadius: 19, padding: "0 10px", background: "#343236", marginLeft: -9, fontSize: 13 }}>+{count - shown}</span>}
     </div>
   );
 }
