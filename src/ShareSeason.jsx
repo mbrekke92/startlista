@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase.js";
-import { drawList, drawRace, toFile } from "./card.js";
+import { drawList, drawRace, toFile, TONES } from "./card.js";
 import { FONT, ACCENT, T1, T2, T3, LINE, EDGE, glass, solidGlass, primary, secondary, Chip } from "./theme.jsx";
 
 const finished = (x) => !!x.result && x.result !== "DNS" && x.result !== "DNF";
@@ -26,6 +26,7 @@ function useImages(draw, name, deps) {
   const [state, setState] = useState({ files: null, urls: [], failed: false });
   useEffect(() => {
     let gone = false, urls = [];
+    setState((s) => ({ ...s, files: null })); // det gamle bildet kan ikke deles mens det nye lages
     draw().then((c) => Promise.all([].concat(c).map((x, i, all) => toFile(x, "startlista-" + name + (all.length > 1 ? "-" + (i + 1) : "") + ".png")))).then((files) => {
       if (gone) return;
       urls = files.map((f) => URL.createObjectURL(f));
@@ -40,6 +41,19 @@ export const Tick = ({ on, onChange, children }) => (
   <label style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", fontSize: 14, cursor: "pointer" }}>
     <input type="checkbox" checked={on} onChange={onChange} style={{ appearance: "none", WebkitAppearance: "none", width: 22, height: 22, borderRadius: 7, margin: 0, flexShrink: 0, cursor: "pointer", border: "1px solid " + (on ? ACCENT : "rgba(255,255,255,0.38)"), background: on ? ACCENT + " url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23141A24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E\") center / 14px no-repeat" : "rgba(255,255,255,0.06)" }} /><span style={{ minWidth: 0 }}>{children}</span>
   </label>
+);
+
+// Fargen på bildet. Valget huskes på denne telefonen eller PC-en.
+function useTone() {
+  const [tone, setTone] = useState(() => { try { const t = localStorage.getItem("delefarge"); return TONES.some((x) => x.id === t) ? t : TONES[0].id; } catch { return TONES[0].id; } });
+  return [tone, (t) => { setTone(t); try { localStorage.setItem("delefarge", t); } catch { /* huskes ikke, men virker */ } }];
+}
+const Tones = ({ value, onChange, style }) => (
+  <div role="radiogroup" aria-label="Bakgrunnsfarge" style={{ display: "flex", justifyContent: "space-between", maxWidth: 300, ...style }}>
+    {TONES.map((t) => <button key={t.id} role="radio" aria-checked={t.id === value} aria-label={t.name} title={t.name} onClick={() => onChange(t.id)} style={{ width: 44, height: 44, padding: 5, border: "none", background: "none", cursor: "pointer", flexShrink: 0 }}>
+      <span style={{ display: "block", boxSizing: "border-box", width: 34, height: 34, borderRadius: "50%", border: "1px solid rgba(255,255,255,0.32)", background: "linear-gradient(150deg, rgba(" + t.glow[2] + ",0.75), rgba(" + t.glow[2] + ",0) 70%), " + t.base[1], boxShadow: t.id === value ? "0 0 0 2px #29282C, 0 0 0 4px #fff" : "none" }} />
+    </button>)}
+  </div>
 );
 
 function Overlay({ urls, hint, onClose, children }) {
@@ -68,17 +82,19 @@ const MULTI = (n) => n > 1 ? " Det er " + n + " bilder. Hold på ett om gangen."
 export function ShareOne({ name, item, today, onClose }) {
   const done = finished(item), days = Math.round((new Date(item.date + "T12:00:00") - new Date(today + "T12:00:00")) / 86400000);
   const [goal, setGoal] = useState(done);
+  const [tone, setTone] = useTone();
   const [hint, setHint] = useState("");
   const { files, urls, failed } = useImages(() => {
     const stats = [];
     if (done && item.pace) stats.push([item.pace, "per km"]);
     if (goal && item.goal) stats.push([item.goal, "målet mitt"]);
-    return drawRace({ name, race: item.name, line: [item.dateText, item.location, item.distance].filter(Boolean).join(" · "), stats,
+    return drawRace({ tone, name, race: item.name, line: [item.dateText, item.location, item.distance].filter(Boolean).join(" · "), stats,
       ...(done ? { label: "Sluttid", big: item.result } : days < 1 ? { big: "I dag" } : { big: String(days), unit: days === 1 ? "dag igjen" : "dager igjen" }) });
-  }, done ? "resultat" : "nedtelling", [goal]);
+  }, done ? "resultat" : "nedtelling", [goal, tone]);
   return (
     <Overlay urls={urls} hint={failed ? "Kunne ikke lage bildet. Prøv igjen." : hint} onClose={onClose}>
-      {item.goal && <div style={{ marginTop: 10 }}><Tick on={goal} onChange={() => setGoal(!goal)}>Vis målet mitt ({item.goal})</Tick></div>}
+      <Tones value={tone} onChange={setTone} style={{ margin: "14px auto 0" }} />
+      {item.goal && <div style={{ marginTop: 6 }}><Tick on={goal} onChange={() => setGoal(!goal)}>Vis målet mitt ({item.goal})</Tick></div>}
       <button disabled={!files} onClick={async () => { if (await shareFiles(files) === "hold") setHint(HOLD); }} style={{ ...primary, width: "100%", marginTop: 14, opacity: files ? 1 : 0.5 }}>{onPhone() ? "Del bildet" : "Last ned bildet"}</button>
     </Overlay>
   );
@@ -103,6 +119,7 @@ export default function ShareSeason({ userId, name, isPrivate, items, today, toa
   const [asking, setAsking] = useState(false);
   const [preview, setPreview] = useState(false);
   const [hint, setHint] = useState("");
+  const [tone, setTone] = useTone();
   useEffect(() => {
     let gone = false;
     supabase.from("shared_plans").select("token,hidden,show_goals").eq("user_id", userId).then(({ data }) => { if (gone) return; if (data && data[0]) setPrefs({ ...data[0], hidden: data[0].hidden || [] }); setReady(true); }, () => { if (!gone) setReady(true); });
@@ -115,7 +132,7 @@ export default function ShareSeason({ userId, name, isPrivate, items, today, toa
   const shown = all.filter((x) => !prefs.hidden.includes(x.id));
   const rows = shown.map((x) => ({ date: x.date, name: x.name, sub: [x.distance, season && prefs.show_goals && x.goal ? "mål " + x.goal : ""].filter(Boolean).join(" · "), right: season ? "" : x.result }));
   const key = JSON.stringify([opt && opt.id, name, rows]);
-  const { files, urls, failed } = useImages(() => drawList({ title: season ? "Min sesong" : "Mine resultater", year: opt ? opt.year : "", name, rows }), (season ? "sesong-" : "resultater-") + (opt ? opt.year : ""), [key]);
+  const { files, urls, failed } = useImages(() => drawList({ title: season ? "Min sesong" : "Mine resultater", year: opt ? opt.year : "", name, rows, tone }), (season ? "sesong-" : "resultater-") + (opt ? opt.year : ""), [key, tone]);
   if (!opt) return null;
 
   const save = async (next) => {
@@ -148,6 +165,7 @@ export default function ShareSeason({ userId, name, isPrivate, items, today, toa
           {season && <button disabled={!ready} onClick={async () => { if (isPrivate) toast("Kontoen din er privat. Da kan lenken ikke brukes, men bildet kan du dele.", 4500); else if (prefs.token) toast(await copy(prefs.token) ? copied : planUrl(prefs.token), 4500); else setAsking(true); }} style={{ ...secondary, width: "100%", padding: "11px 0", marginTop: 8 }}>Kopier lenke</button>}
         </div>
       </div>
+      <Tones value={tone} onChange={setTone} style={{ margin: "14px 0 0 -5px" }} />
       {asking && (
         <div style={{ border: "1px solid " + EDGE, borderRadius: 16, padding: "14px 16px", marginTop: 14 }}>
           <div style={{ fontSize: 14, lineHeight: 1.5 }}>Alle som har lenken, kan se navnet ditt og de kommende løpene dine, også uten konto. Du kan slå den av når du vil.</div>
@@ -166,7 +184,7 @@ export default function ShareSeason({ userId, name, isPrivate, items, today, toa
           {season && <div style={{ fontSize: 12, color: T3, lineHeight: 1.45, paddingTop: 4 }}>Gjelder både bildet og lenken. Tidsmål vises på bildet når du har inntil åtte løp.</div>}
         </div>
       )}
-      {preview && <Overlay urls={urls} hint={hint} onClose={() => setPreview(false)}><button onClick={share} disabled={!files || !shown.length} style={{ ...primary, width: "100%", marginTop: 14 }}>{onPhone() ? "Del" : "Last ned"}</button></Overlay>}
+      {preview && <Overlay urls={urls} hint={hint} onClose={() => setPreview(false)}><Tones value={tone} onChange={setTone} style={{ margin: "14px auto 0" }} /><button onClick={share} disabled={!files || !shown.length} style={{ ...primary, width: "100%", marginTop: 14 }}>{onPhone() ? "Del" : "Last ned"}</button></Overlay>}
     </section>
   );
 }

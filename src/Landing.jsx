@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabase.js";
 import { matchesAll, safeUrl } from "./text.js";
 import { openGroups } from "./groups.js";
@@ -71,13 +71,47 @@ function Teaser({ race: r, invited, onGetStarted, onNext }) {
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <button onClick={() => onGetStarted("register", r)} style={primary}>Lag konto</button>
-        <button onClick={() => onGetStarted("login")} style={secondary}>Jeg har konto</button>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, borderTop: "1px solid " + LINE, marginTop: 22, paddingTop: 14 }}>
         <ShareButton race={r} style={{ background: "none", border: "none", padding: "6px 0", fontSize: 13, fontWeight: 500 }} />
         {onNext && <button onClick={onNext} style={{ ...secondary, background: "none", border: "none", padding: "6px 0", fontSize: 13, fontWeight: 500 }}>Vis et annet løp ›</button>}
       </div>
     </section>
+  );
+}
+
+// Hvor mange som er med. De siste 25 telles opp én gang per besøk, når tallet er synlig på skjermen.
+const LAST = 25, COUNT_MS = 4000;
+const counted = () => { try { return !!sessionStorage.getItem("talt"); } catch { return false; } };
+function Joined({ total }) {
+  const box = useRef(null);
+  const [shown, setShown] = useState(null);
+  const [glow, setGlow] = useState(false);
+  useEffect(() => {
+    if (!total) return;
+    if (counted() || total <= LAST || !window.IntersectionObserver || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setShown(total); return; }
+    let frame = 0, timer = 0;
+    setShown(total - LAST);
+    const run = () => {
+      try { sessionStorage.setItem("talt", "1"); } catch { /* teller igjen neste gang */ }
+      const start = performance.now();
+      const step = (now) => {
+        const p = Math.min(1, Math.max(0, (now - start) / COUNT_MS));
+        setShown(total - LAST + Math.round(LAST * (1 - Math.pow(1 - p, 2))));
+        if (p < 1) frame = requestAnimationFrame(step);
+        else { setGlow(true); timer = setTimeout(() => setGlow(false), 1200); }
+      };
+      frame = requestAnimationFrame(step);
+    };
+    const seen = new IntersectionObserver((list) => { if (list.some((x) => x.isIntersecting)) { seen.disconnect(); run(); } }, { threshold: 1 });
+    seen.observe(box.current);
+    return () => { seen.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer); };
+  }, [total]);
+  return (
+    <div ref={box} role="group" aria-label={total ? total + " løpere er med" : undefined} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 40, visibility: shown === null ? "hidden" : "visible" }}>
+      <span aria-hidden="true" style={{ ...bigNumber, fontSize: 36, fontVariantNumeric: "tabular-nums", color: glow ? ACCENT : T1, transition: "color 0.7s" }}>{shown === null ? 0 : shown}</span>
+      <span aria-hidden="true" style={{ fontSize: 13, color: T2, lineHeight: 1.35 }}>løpere<br />er med</span>
+    </div>
   );
 }
 
@@ -107,8 +141,7 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
   const small = { fontSize: 13, padding: "9px 18px" };
   return (
     <div style={{ padding: "0 0 88px" }}>
-      <h2 style={{ fontSize: "clamp(30px, 7vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "0 0 10px" }}>Kommende løp. <span style={{ color: T3 }}>Og hvor mange som skal dit.</span></h2>
-      <p style={{ fontSize: 15, color: T2, lineHeight: 1.55, margin: "0 0 22px" }}>Lag en gratis konto for å se hvem som løper.</p>
+      <h2 style={{ fontSize: "clamp(30px, 7vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "0 0 22px" }}>Kommende løp</h2>
       <input type="search" aria-label="Søk etter løp" placeholder="Søk etter løp eller sted..." value={query} onChange={(e) => { setQuery(e.target.value); setLimit(8); }} style={{ ...input, marginBottom: 14 }} />
       <section style={{ ...glass, borderRadius: 22, padding: "8px 20px" }} aria-busy={!races}>
         {!races && <div style={{ height: 420 }} />}
@@ -192,9 +225,11 @@ export default function Landing({ onGetStarted: start }) {
           <div className="teaser">{teaser ? <Teaser key={teaser.id} race={teaser} invited={!!invited} onGetStarted={onGetStarted} onNext={!invited && teasers.length > 1 ? () => setTurn(turn + 1) : null} /> : !loaded && <div aria-hidden="true" style={{ ...glass, borderRadius: 24, height: 390 }} />}</div>
           <div>
             <h1 style={{ fontSize: "clamp(44px, 11vw, 72px)", fontWeight: 500, letterSpacing: "-0.045em", lineHeight: 1.02, margin: "0 0 22px" }}>Se hvem som skal <span style={{ color: T3 }}>løpe hva.</span></h1>
-            <p style={{ fontSize: 18, color: T2, lineHeight: 1.55, margin: "0 0 32px", maxWidth: 420 }}>Din og dine løpevenners terminliste. Planlegg sesongen, og finn noen å dra sammen med.</p>
-            <button onClick={() => onGetStarted("register")} style={{ ...primary, fontSize: 16, padding: "15px 34px", borderRadius: 30 }}>Kom i gang</button>
-            <div style={{ fontSize: 13, color: T2, marginTop: 14 }}>{runners ? runners + " løpere er allerede med. " : ""}Gratis, og tar under ett minutt.</div>
+            <p style={{ fontSize: 18, color: T2, lineHeight: 1.55, margin: "0 0 32px", maxWidth: 420 }}>Din og dine løpevenners terminliste.</p>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "18px 22px" }}>
+              <button onClick={() => onGetStarted("register")} style={{ ...primary, fontSize: 16, padding: "15px 34px", borderRadius: 30 }}>Kom i gang</button>
+              <Joined total={runners} />
+            </div>
           </div>
         </div>
 

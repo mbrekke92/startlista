@@ -7,15 +7,26 @@ export const PER_PAGE = 28;
 
 const fonts = () => document.fonts ? Promise.all([300, 400, 500, 600, 700].map((w) => document.fonts.load(w + " 40px 'DM Sans'", "Å0"))).catch(() => {}) : Promise.resolve();
 
-function sheet() {
+// Fargene man kan velge til delebildet: bunnfargen ovenfra og ned, og tre lysflater (nede, til høyre, oppe).
+export const TONES = [
+  { id: "gra", name: "Varm grå", base: ["#3E3A3C", "#29282C", "#1B1B1F"], glow: ["120,80,92", "92,120,150", "214,150,110"] },
+  { id: "bla", name: "Blå", base: ["#3A4559", "#263042", "#1A2231"], glow: ["72,94,138", "74,120,112", "126,148,184"] },
+  { id: "gronn", name: "Grønn", base: ["#31504B", "#1F3836", "#152726"], glow: ["52,110,104", "150,160,92", "112,170,150"] },
+  { id: "plomme", name: "Plomme", base: ["#473B57", "#2F273F", "#1F1A2C"], glow: ["92,78,140", "150,88,120", "168,132,186"] },
+  { id: "kobber", name: "Kobber", base: ["#573F3C", "#3A2B2D", "#271D21"], glow: ["120,72,84", "164,84,88", "206,144,112"] },
+  { id: "sort", name: "Sort", base: ["#232326", "#161618", "#0D0D0F"], glow: ["58,60,68", "64,70,80", "96,96,104"] },
+];
+
+function sheet(id) {
+  const tone = TONES.find((t) => t.id === id) || TONES[0];
   const canvas = document.createElement("canvas");
   canvas.width = W * 2; canvas.height = H * 2;
   const c = canvas.getContext("2d");
   c.scale(2, 2);
   const base = c.createLinearGradient(W * 0.6, 0, W * 0.4, H);
-  base.addColorStop(0, "#3E3A3C"); base.addColorStop(0.45, "#29282C"); base.addColorStop(1, "#1B1B1F");
+  base.addColorStop(0, tone.base[0]); base.addColorStop(0.45, tone.base[1]); base.addColorStop(1, tone.base[2]);
   c.fillStyle = base; c.fillRect(0, 0, W, H);
-  [[0.2, 1.08, 1, 0.46, "120,80,92", 0.46], [1.08, 0.34, 0.9, 0.48, "92,120,150", 0.40], [0.1, -0.06, 0.95, 0.5, "214,150,110", 0.50]].forEach(([x, y, rx, ry, rgb, a]) => {
+  [[0.2, 1.08, 1, 0.46, tone.glow[0], 0.46], [1.08, 0.34, 0.9, 0.48, tone.glow[1], 0.40], [0.1, -0.06, 0.95, 0.5, tone.glow[2], 0.50]].forEach(([x, y, rx, ry, rgb, a]) => {
     c.save(); c.translate(x * W, y * H); c.scale(rx * W, ry * H);
     const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
     g.addColorStop(0, "rgba(" + rgb + "," + a + ")"); g.addColorStop(0.68, "rgba(" + rgb + ",0)"); g.addColorStop(1, "rgba(" + rgb + ",0)");
@@ -49,13 +60,13 @@ function text(c, s, x, y, o) {
 const rule = (c, x, y, w) => { c.fillStyle = RULE; c.fillRect(x, y, w, 1); };
 
 // rows: { date, name, sub, right }. Få løp vises stort, mange fordeles på to kolonner, og svært mange på flere bilder.
-export async function drawList({ title, year, name, rows, one, many }) {
+export async function drawList({ title, year, name, rows, one, many, tone }) {
   await fonts();
   const timed = rows.some((r) => r.right), per = timed ? 16 : PER_PAGE, pages = [];
   for (let i = 0; i < Math.max(rows.length, 1); i += per) pages.push(rows.slice(i, i + per));
   const longest = Math.max(...pages.map((p) => p.length));
   return pages.map((page, pi) => {
-    const { canvas, c } = sheet();
+    const { canvas, c } = sheet(tone);
     text(c, title, 38, 178, { size: 62, weight: 500, spacing: -0.045, max: 464 });
     text(c, String(year), 38, 240, { size: 62, weight: 500, spacing: -0.045, color: DIM });
     if (pages.length > 1) text(c, (pi + 1) + " av " + pages.length, 500, 240, { size: 18, color: SOFT, align: "right" });
@@ -88,9 +99,9 @@ export async function drawList({ title, year, name, rows, one, many }) {
 }
 
 // Ett løp: nedtelling før start, sluttid etterpå. stats: [[tall, tekst], …]
-export async function drawRace({ name, race, line, label, big, unit, stats }) {
+export async function drawRace({ name, race, line, label, big, unit, stats, tone }) {
   await fonts();
-  const { canvas, c } = sheet();
+  const { canvas, c } = sheet(tone);
   text(c, name, 40, 141, { size: 18, color: SOFT, max: 460 });
   // Løpsnavnet på inntil tre linjer, så stort det er plass til
   let size = 60, lines;
