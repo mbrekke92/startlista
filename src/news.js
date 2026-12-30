@@ -3,7 +3,7 @@
 // Private kontoer er aldri med, for databasen sender ikke løpene deres.
 const isTime = (result) => /^\d+(:\d{2}){1,2}$/.test((result || "").trim());
 
-export function buildNews({ userId, city, lastSeen, today, profiles, races, entries, follows, max = 3 }) {
+export function buildNews({ userId, city, lastSeen, today, profiles, races, entries, follows, invited = [], max = 3 }) {
   const since = new Date(lastSeen);
   const isNew = (at) => !!at && new Date(at) > since;
   const race = new Map(races.map((r) => [r.id, r]));
@@ -17,8 +17,13 @@ export function buildNews({ userId, city, lastSeen, today, profiles, races, entr
     own.push({ at: e.result_at, who: e.user_id, race: e.race_id, parts: [[name(e.user_id), 1], [" løp "], [race.get(e.race_id).name.trim(), 1], [" på " + e.result.trim()]] });
   });
 
+  // De jeg foreslo et løp for, og som ble med
+  const yes = entries.filter((e) => isNew(e.created_at) && person.has(e.user_id) && race.has(e.race_id) && race.get(e.race_id).date >= today
+    && invited.some((i) => i.to_user === e.user_id && i.race_id === e.race_id && new Date(i.created_at) < new Date(e.created_at)));
+  yes.forEach((e) => own.push({ at: e.created_at, who: e.user_id, race: e.race_id, parts: [[name(e.user_id), 1], [" blir med på "], [race.get(e.race_id).name.trim(), 1]] }));
+
   // Nye planer. Har én person lagt til flere løp, blir det én linje. Har flere lagt til samme løp, også.
-  const joined = followed.filter((e) => isNew(e.created_at) && race.get(e.race_id).date >= today);
+  const joined = followed.filter((e) => !yes.includes(e) && isNew(e.created_at) && race.get(e.race_id).date >= today);
   const byPerson = new Map();
   joined.forEach((e) => byPerson.set(e.user_id, [...(byPerson.get(e.user_id) || []), e]));
   const byRace = new Map();

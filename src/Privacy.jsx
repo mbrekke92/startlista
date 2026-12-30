@@ -25,7 +25,7 @@ export default function Privacy({ onBack }) {
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Hvilke opplysninger vi samler inn</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Ved registrering: fornavn, etternavn, e-postadresse og fylke. Gjennom bruk av tjenesten: løp du legger til (løpsnavn, dato, distanse, sted), tidsmål og sluttider, løpsrapporter, gjetninger på andres tider, hvem du følger, rapporter om feil i løpsinformasjon og tilbakemeldinger du sender oss. Vi lagrer også når du godtok denne erklæringen, når du sist endret profilen og når du sist var innlogget.
+              Ved registrering: fornavn, etternavn, e-postadresse og fylke. Gjennom bruk av tjenesten: løp du legger til (løpsnavn, dato, distanse, sted), tidsmål og sluttider, løpsrapporter, gjetninger på andres tider, hvem du følger, løp du foreslår for andre og svaret du gir på slike forslag, rapporter om feil i løpsinformasjon og tilbakemeldinger du sender oss. Vi lagrer også når du godtok denne erklæringen, når du sist endret profilen og når du sist var innlogget.
             </p>
           </section>
 
@@ -46,7 +46,7 @@ export default function Privacy({ onBack }) {
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Synlighet</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Ditt navn, fylke, planlagte løp, tidsmål, sluttider, løpsrapporter og når du sist endret profilen er synlig for alle innloggede brukere. Besøkende som ikke er innlogget, ser bare løpene og antall påmeldte, ikke hvem, med mindre du selv deler en lenke til planen din. Tilbakemeldinger du sender oss vises ikke for andre brukere. E-postadressen din er ikke synlig for andre. Hvem du følger er kun synlig for deg selv.
+              Ditt navn, fylke, planlagte løp, tidsmål, sluttider, løpsrapporter og når du sist endret profilen er synlig for alle innloggede brukere. Besøkende som ikke er innlogget, ser bare løpene og antall påmeldte, ikke hvem, med mindre du selv deler en lenke til planen din. Tilbakemeldinger du sender oss vises ikke for andre brukere. E-postadressen din er ikke synlig for andre. Hvem du følger er kun synlig for deg selv. Foreslår du et løp for noen, ser bare den personen at det kom fra deg. Takker du nei til et forslag, får ikke avsenderen vite det.
             </p>
           </section>
 

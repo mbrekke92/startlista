@@ -38,11 +38,16 @@ export const fold = (str) => (str || "").toLowerCase()
   .replace(/æ/g, "ae").replace(/ø/g, "o").replace(/å/g, "a")
   .normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
+// Norsk og engelsk skrivemåte skal gi samme treff: «valencia maraton» finner Valencia Marathon.
+const norwegian = (s) => s.replace(/marathon/g, "maraton").replace(/(half|halv)[\s-]*maraton/g, "halvmaraton");
+const english = (s) => norwegian(s).replace(/halvmaraton/g, "half marathon").replace(/maraton/g, "marathon");
+
 // Alle ordene i søket må finnes, i vilkårlig rekkefølge: "berg anne" finner "Anne Berg".
 export const matchesAll = (query, target) => {
-  const t = fold(target);
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  return words.length > 0 && words.every((w) => t.includes(w));
+  const t = fold(target), q = fold(query);
+  const all = [t, norwegian(t), english(t)].join(" ");
+  const found = (words) => words.length > 0 && words.every((w) => all.includes(w));
+  return found(q.split(/\s+/).filter(Boolean)) || found(norwegian(q).split(/\s+/).filter(Boolean));
 };
 
 // Slipper bare gjennom vanlige nettadresser, aldri javascript:-lenker o.l.

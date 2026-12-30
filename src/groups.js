@@ -61,6 +61,6 @@ export const openGroups = (races) => {
   const byId = raceGroups(races), seen = new Set();
   return races.map((r) => byId.get(r.id)).filter((g) => !seen.has(g.id) && seen.add(g.id)).map((g) => {
     const before = g.races.filter((r) => r.last_runners), sum = (l, k) => l.reduce((n, r) => n + (r[k] || 0), 0);
-    return { ...g.main, ids: g.ids, distance: distanceText(g), website: (g.races.find((r) => r.website) || {}).website || null, runners: sum(g.races, "runners"), last_runners: sum(before, "last_runners") || null, last_year: before.length ? before[0].last_year : null };
+    return { ...g.main, ids: g.ids, distance: distanceText(g), terms: g.distances.map((d) => d.label).join(" "), website: (g.races.find((r) => r.website) || {}).website || null, runners: sum(g.races, "runners"), last_runners: sum(before, "last_runners") || null, last_year: before.length ? before[0].last_year : null };
   });
 };

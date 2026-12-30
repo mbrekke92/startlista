@@ -102,7 +102,7 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
 
   if (races && !races.length) return null;
   const types = RACE_TYPES.filter((t) => (races || []).some((r) => r.type === t[0]));
-  const hits = (races || []).filter((r) => (!type || r.type === type) && (!query.trim() || matchesAll(query, r.name + " " + r.location)));
+  const hits = (races || []).filter((r) => (!type || r.type === type) && (!query.trim() || matchesAll(query, [r.name, r.location, r.country, r.terms].join(" "))));
   const oneLine = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
   const small = { fontSize: 13, padding: "9px 18px" };
   return (

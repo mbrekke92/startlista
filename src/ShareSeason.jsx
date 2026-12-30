@@ -36,9 +36,9 @@ function useImages(draw, name, deps) {
   return state;
 }
 
-const Tick = ({ on, onChange, children }) => (
+export const Tick = ({ on, onChange, children }) => (
   <label style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", fontSize: 14, cursor: "pointer" }}>
-    <input type="checkbox" checked={on} onChange={onChange} style={{ width: 20, height: 20, accentColor: ACCENT, margin: 0, flexShrink: 0 }} /><span style={{ minWidth: 0 }}>{children}</span>
+    <input type="checkbox" checked={on} onChange={onChange} style={{ appearance: "none", WebkitAppearance: "none", width: 22, height: 22, borderRadius: 7, margin: 0, flexShrink: 0, cursor: "pointer", border: "1px solid " + (on ? ACCENT : "rgba(255,255,255,0.38)"), background: on ? ACCENT + " url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23141A24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E\") center / 14px no-repeat" : "rgba(255,255,255,0.06)" }} /><span style={{ minWidth: 0 }}>{children}</span>
   </label>
 );
 
@@ -85,7 +85,7 @@ export function ShareOne({ name, item, today, onClose }) {
 }
 
 // Boksen på egen profil. items: alle løpene mine, med det som skal stå på bildet.
-export default function ShareSeason({ userId, name, isPrivate, items, today, toast }) {
+export default function ShareSeason({ userId, name, isPrivate, items, today, toast, onInvite }) {
   const thisYear = Number(today.slice(0, 4));
   const options = useMemo(() => {
     const year = (x) => Number(x.date.slice(0, 4)), uniq = (l) => [...new Set(l)];
@@ -156,6 +156,7 @@ export default function ShareSeason({ userId, name, isPrivate, items, today, toa
       )}
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "0 16px", marginTop: 10 }}>
         <button aria-expanded={choosing} onClick={() => setChoosing(!choosing)} disabled={!ready} style={small}>{choosing ? "Ferdig" : "Velg hva som vises"}</button>
+        {onInvite && !choosing && <button onClick={onInvite} style={small}>Inviter en venn</button>}
         {season && live && <button onClick={async () => { if (await save({ ...prefs, token: null })) toast("Lenken er slått av. Den virker ikke lenger."); }} style={small}>Lenken er på. Slå av</button>}
       </div>
       {choosing && (

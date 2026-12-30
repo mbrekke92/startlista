@@ -1,4 +1,5 @@
-import { raceKey, fold } from "./text.js";
+import { fold } from "./text.js";
+import { distanceKm, findDistance } from "./groups.js";
 
 // Forslag til løp. Bygger på det du selv har løpt, det de du følger løper, og hva som var populært forrige gang.
 // Et løp foreslås bare når det finnes en god grunn. Én ukjent påmeldt er ikke nok.
@@ -12,7 +13,7 @@ export function suggestRaces({ userId, city, today, races, entries, profiles, fo
   const inRace = new Map();
   entries.forEach((e) => { if (!byId.has(e.race_id)) return; if (!inRace.has(e.race_id)) inRace.set(e.race_id, []); inRace.get(e.race_id).push(e.user_id); });
   const runners = (r) => inRace.get(r.id) || [];
-  const key = new Map(races.map((r) => [r.id, raceKey(r.name)]));
+  const key = new Map(races.map((r) => [r.id, sameName(r.name)]));
 
   const mine = races.filter((r) => runners(r).includes(userId));
   const ahead = mine.filter((r) => r.date >= today);
@@ -64,4 +65,32 @@ export function suggestRaces({ userId, city, today, races, entries, profiles, fo
   // Én distanse per løp: den som passer best
   const seen = new Set();
   return list.filter((x) => { const k = key.get(x.race.id) + x.race.date.slice(0, 7); return !seen.has(k) && seen.add(k); }).slice(0, max);
+}
+
+// Løpene du hadde på lista sist, som nå har fått ny dato. Her skilles halvmaraton og maraton i navnet:
+// Copenhagen Half Marathon er ikke Copenhagen Marathon.
+const sameName = (name) => fold(name).replace(/\b20\d\d\b/g, "").replace(/marathon/g, "maraton").replace(/half/g, "halv").replace(/[^a-z0-9]/g, "");
+
+export function racesAgain({ userId, today, races, entries, groupOf, hidden = [] }) {
+  const byId = new Map(races.map((r) => [r.id, r]));
+  const mine = entries.filter((e) => e.user_id === userId && byId.has(e.race_id)).map((e) => byId.get(e.race_id));
+  const mineIds = new Set(mine.map((r) => r.id));
+  const ahead = new Map();
+  races.forEach((r) => {
+    if (r.date < today) return;
+    const k = sameName(r.name), g = groupOf(r);
+    if (!ahead.has(k)) ahead.set(k, []);
+    if (!ahead.get(k).includes(g)) ahead.get(k).push(g);
+  });
+  const found = new Map();
+  mine.filter((r) => r.date < today).sort((a, b) => b.date.localeCompare(a.date)).forEach((old) => {
+    const next = (ahead.get(sameName(old.name)) || []).filter((g) => { const gap = days(old.date, g.main.date); return gap > 180 && gap < 550; })
+      .sort((a, b) => a.main.date.localeCompare(b.main.date))[0];
+    if (!next || found.has(next.id) || hidden.includes(next.id) || next.ids.some((id) => mineIds.has(id))) return;
+    // Samme distanse som sist. Finnes den ikke lenger, brukes den som ligger nærmest.
+    const km = distanceKm(old.distance), off = (d) => { const x = distanceKm(d.label); return km && x ? Math.abs(x - km) : 999; };
+    const dist = findDistance(next, old.distance) || next.distances.slice().sort((a, b) => off(a) - off(b))[0];
+    found.set(next.id, { id: next.id, race: dist.race, year: old.date.slice(0, 4) });
+  });
+  return [...found.values()].sort((a, b) => a.race.date.localeCompare(b.race.date));
 }
