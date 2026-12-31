@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { supabase } from "./supabase.js";
 import { capitalizeName } from "./text.js";
+import { confirmPath } from "./link.js";
 import { Screen, FONT, ACCENT, T2, DANGER, ACCENT_SOFT, primary, secondary, input } from "./theme.jsx";
 
 const FYLKER = ["Agder", "Akershus", "Buskerud", "Finnmark", "Innlandet", "Møre og Romsdal", "Nordland", "Oslo", "Rogaland", "Telemark", "Troms", "Trøndelag", "Vestfold", "Vestland", "Østfold"];
@@ -10,6 +11,7 @@ const norwegian = (error) => {
   const m = (error && error.message) || "";
   if (/invalid login/i.test(m)) return "Feil e-post eller passord";
   if (/not confirmed/i.test(m)) return "Du må bekrefte e-postadressen først. Se etter e-posten fra oss, også i søppelposten.";
+  if (/expired or is invalid|otp/i.test(m)) return "Koden stemmer ikke, eller den har gått ut. Prøv igjen, eller få en ny.";
   if (/already registered/i.test(m)) return "Det finnes allerede en konto med denne e-postadressen. Logg inn, eller velg «Glemt passord».";
   if (/email rate limit/i.test(m)) return "Mange ber om e-post akkurat nå. Prøv igjen om en liten stund.";
   if (/security purposes|rate limit|too many/i.test(m)) return "Vent et minutt, og prøv igjen.";
@@ -32,12 +34,21 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
   const [showPassword, setShowPassword] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [wrongPassword, setWrongPassword] = useState(false);
+  const [code, setCode] = useState("");
 
   const resend = async () => {
     setError(""); setMessage(""); setLoading(true);
     const { error } = await supabase.auth.resend({ type: "signup", email });
     if (error) setError(norwegian(error));
-    else setMessage("Vi har sendt e-posten på nytt.");
+    else { setMessage("Vi har sendt en ny e-post."); setCode(""); setMode("confirm"); }
+    setLoading(false);
+  };
+  // Med koden fra e-posten blir man i samme vindu, også når siden er åpnet inne i Messenger eller Instagram
+  const handleCode = async (e) => {
+    e.preventDefault();
+    setError(""); setMessage(""); setLoading(true);
+    const { error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
+    if (error) setError(norwegian(error));
     setLoading(false);
   };
 
@@ -68,12 +79,12 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
     if (!acceptPrivacy) { setError("Du må godta personvernerklæringen"); return; }
     if (!firstName.trim() || !lastName.trim() || !fylke) { setError("Alle felt må fylles ut"); return; }
     setLoading(true);
-    const { data, error: signUpError } = await supabase.auth.signUp({ email, password, options: { data: { first_name: capitalizeName(firstName), last_name: capitalizeName(lastName), city: fylke, accepted_privacy: true } } });
+    const { data, error: signUpError } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + confirmPath(), data: { first_name: capitalizeName(firstName), last_name: capitalizeName(lastName), city: fylke, accepted_privacy: true } } });
     setLoading(false);
     if (signUpError) { setError(norwegian(signUpError)); return; }
     // Finnes kontoen fra før, sendes det ingen e-post. Si fra, så ingen blir sittende og vente.
     if (data.user && data.user.identities && !data.user.identities.length) { setError(norwegian({ message: "already registered" })); return; }
-    if (!data.session) setMode("confirm");
+    if (!data.session) { setCode(""); setMode("confirm"); }
   };
 
   const handleForgotPassword = async (e) => {
@@ -114,11 +125,16 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
     return (
       <Screen>
         {brand}
-        <h1 style={{ ...title, marginBottom: 10 }}>Sjekk e-posten din</h1>
-        <div style={{ fontSize: 15, color: T2, lineHeight: 1.55 }}>Vi har sendt en bekreftelseslenke til <strong style={{ color: "#fff" }}>{email}</strong>. Trykk på lenken for å aktivere kontoen. Finner du den ikke, så se i søppelposten.</div>
-        <div style={{ display: "grid", gap: 14, justifyItems: "start", marginTop: 22 }}>
+        <h1 style={{ ...title, marginBottom: 10 }}>Skriv inn koden</h1>
+        <div style={{ fontSize: 15, color: T2, lineHeight: 1.55 }}>Vi har sendt en e-post til <strong style={{ color: "#fff", overflowWrap: "anywhere" }}>{email}</strong>. Skriv inn koden fra den, eller trykk på lenken i den. Finner du den ikke, så se i søppelposten.</div>
+        <form onSubmit={handleCode} style={{ marginTop: 22 }}>
+          <label htmlFor="kode" style={labelStyle}>Kode fra e-posten</label>
+          <input id="kode" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" maxLength={10} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} style={{ ...inputStyle, fontSize: 24, letterSpacing: "0.22em", fontVariantNumeric: "tabular-nums" }} autoFocus />
+          <button type="submit" disabled={loading || code.length < 6} style={{ ...primary, width: "100%", fontSize: 15, padding: "13px", marginTop: 12, opacity: loading || code.length < 6 ? 0.5 : 1 }}>{loading ? "Vennligst vent..." : "Fortsett"}</button>
+        </form>
+        <div style={{ display: "grid", gap: 14, justifyItems: "start", marginTop: 20 }}>
           {notices}
-          <button onClick={resend} disabled={loading} style={{ ...secondary, opacity: loading ? 0.6 : 1 }}>Send e-posten på nytt</button>
+          <button onClick={resend} disabled={loading} style={{ ...linkStyle, padding: 0 }}>Send e-posten på nytt</button>
           <button onClick={() => { setMode("register"); setError(""); setMessage(""); }} style={{ ...linkStyle, padding: 0 }}>Feil adresse? Endre den</button>
           <button onClick={() => { setMode("login"); setError(""); setMessage(""); }} style={{ ...linkStyle, padding: 0 }}>Tilbake til innlogging</button>
         </div>

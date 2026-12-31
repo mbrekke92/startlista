@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { supabase, fetchAll } from "./supabase.js";
+import { supabase, writeCount } from "./supabase.js";
+import { loadAll, takeEarly } from "./data.js";
 import ShareSeason, { ShareOne, Tick } from "./ShareSeason.jsx";
 import { capitalize, capitalizeName, matchesAll, safeUrl, raceKey, findKnownRace } from "./text.js";
 import { InviteRace, InviteCard, inviteBox, nameList } from "./InviteRace.jsx";
@@ -7,7 +8,10 @@ import { raceResults } from "./results.js";
 import { raceGroups, distanceText, distanceKm, findDistance, cleanDistance } from "./groups.js";
 import { buildNews } from "./news.js";
 import { suggestRaces, racesAgain } from "./suggest.js";
-import { racePath, raceUrl, sharedRace, clearSharedRace } from "./link.js";
+import { racePath, raceUrl, sharedRace, sharedBy, clearSharedRace } from "./link.js";
+import { loadSender } from "./overview.js";
+import { alsoRun, popularNear, runTogetherAgain, missingResult, pickNudge, shown, answered, askHome, days as daysFrom } from "./nudge.js";
+import { Ask, Buttons, AgainTogether, HowDidItGo, NextRace, AddedRace, MiniRace, InvitedBy, HomeScreenCard, canInstall } from "./Prompts.jsx";
 import { Backdrop, Screen, FONT, ACCENT, ACCENT_SOFT, INK, T1, T2, T3, LINE, EDGE, DANGER, glass, solidGlass, inner, primary, secondary, input, eyebrow, bigNumber, OutArrow, Chip, TypeChips, RACE_TYPES } from "./theme.jsx";
 
 const formatDate = (dateStr) => {
@@ -118,6 +122,10 @@ const STAFETT_ETAPPER = [
   { nr: 15, dist: "535m", fra: "Bislettgata", til: "Mål" }
 ];
 
+// Dagens dato der brukeren er. Med UTC ville det vært «i går» den første timen eller to etter midnatt.
+const localDay = (d = new Date()) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+// Distansene man kan velge mellom i «Kommende løp»
+const DISTANCE_GROUPS = [["5", "5 km", (k) => k >= 4.5 && k <= 5.5], ["10", "10 km", (k) => k >= 9.5 && k <= 10.5], ["21", "Halvmaraton", (k) => k >= 20.5 && k <= 22.5], ["42", "Maraton", (k) => k >= 41 && k <= 43.5], ["ultra", "Lengre enn maraton", (k) => k > 43.5]];
 const isStafett = (raceName) => (raceName || "").toLowerCase().includes("holmenkollstafetten");
 
 const fuzzyMatch = (input, target) => {
@@ -287,6 +295,32 @@ export default function Main({ session }) {
   const touchStartX = useRef(null);
   const touchStartY = useRef(null);
   const userId = session.user.id;
+  // Det forsiden har spurt om før (nudge.js). Lagres i databasen, så det gjelder på alle enhetene til brukeren.
+  const [code, setCode] = useState(null);
+  const [slotGone, setSlotGone] = useState(false);
+  const [askWho, setAskWho] = useState(false);
+  const [added, setAdded] = useState(null);
+  const [nextAfter, setNextAfter] = useState(null);
+  const [invitedBy, setInvitedBy] = useState(null);
+  const [monthFilter, setMonthFilter] = useState("");
+  const [kmFilter, setKmFilter] = useState("");
+  const [nudging, setNudging] = useState(false);
+  const [weekAll, setWeekAll] = useState(false);
+  const seen = useRef({});
+  const seenInDb = useRef(false);
+  const slot = useRef(null);
+  const saveSeen = function(patch) {
+    seen.current = { ...seen.current, ...patch };
+    try { localStorage.setItem("startlista-sett-" + userId, JSON.stringify(seen.current)); } catch { /* huskes i databasen */ }
+    if (seenInDb.current) supabase.from("nudges").upsert({ user_id: userId, seen: seen.current, updated_at: new Date().toISOString() }, { onConflict: "user_id" }).then(function() {}, function() {});
+  };
+  const startSeen = function(fromDb) {
+    var local = {};
+    try { local = JSON.parse(localStorage.getItem("startlista-sett-" + userId)) || {}; } catch { /* ingenting husket her */ }
+    seenInDb.current = !!fromDb;
+    seen.current = { ...local, ...(fromDb || {}) };
+    if (!seen.current.visitAt || Date.now() - Date.parse(seen.current.visitAt) > 6 * 3600 * 1000) saveSeen({ visits: (seen.current.visits || 0) + 1, visitAt: new Date().toISOString() });
+  };
 
   // Swipe back gesture - only triggers on clear horizontal swipe from left edge
   var handleTouchStart = function(e) {
@@ -306,55 +340,44 @@ export default function Main({ session }) {
     }
   };
 
+  const fetchedAt = useRef(0);
+  const fill = function(all) {
+    setKnownRaces(all.knownRaces);
+    setResultRows(all.results);
+    setInvites(all.invites);
+    setPopularIds(all.popular);
+    setProfile(all.profile);
+    setProfiles(all.profiles);
+    setRaces(all.races);
+    setEntries(all.entries);
+    setFollows(all.follows);
+    setGuesses(all.guesses);
+    setGuessOptions(all.guessOptions);
+  };
   useEffect(() => {
     var cancelled = false;
     const load = async () => {
       setLoadError(false);
-      const [profileRes, profilesRes, racesRes, entriesRes, followsRes, guessesRes, guessOptionsRes, knownRes, popularRes, resultRes, inviteRes] = await Promise.all([
-        supabase.from("profiles").select("*").eq("id", userId).single(),
-        fetchAll(function() { return supabase.from("profiles").select("*").order("id"); }),
-        fetchAll(function() { return supabase.from("races").select("*").order("date").order("id"); }),
-        fetchAll(function() { return supabase.from("entries").select("*").order("id"); }),
-        supabase.from("follows").select("*").eq("follower_id", userId),
-        fetchAll(function() { return supabase.from("guesses").select("*").order("id"); }),
-        fetchAll(function() { return supabase.from("guess_options").select("*").order("sort_order").order("id"); }),
-        supabase.from("known_races").select("*").order("name"),
-        supabase.rpc("popular_runners"),
-        supabase.from("race_results").select("name,year,url,source"),
-        supabase.rpc("my_invites")
-      ]);
+      const all = await (loadAttempt ? loadAll(userId) : takeEarly(userId));
       if (cancelled) return;
-      // Uten disse gir siden ikke mening. Resten kan mangle uten at noe stopper.
-      if (profileRes.error || !profileRes.data || profilesRes.error || racesRes.error || entriesRes.error || followsRes.error) {
-        setLoadError(true);
-        return;
-      }
-      setKnownRaces(knownRes.data || []);
-      setResultRows(resultRes.data || []);
-      setInvites(Array.isArray(inviteRes.data) ? inviteRes.data : []);
-      setPopularIds((popularRes.data || []).map(function(row) { return row.profile_id; }));
-      var p = profileRes.data;
-      setProfile(p);
-      setProfiles(profilesRes.data || []);
-      setRaces(racesRes.data || []);
-      var allEntries = entriesRes.data || [];
-      setEntries(allEntries);
-      setFollows((followsRes.data || []).map(function(f) { return f.following_id; }));
-      setGuesses(guessesRes.data || []);
-      setGuessOptions(guessOptionsRes.data || []);
-      if (p && !FYLKER.includes(p.city)) setNeedsFylke(true);
+      if (!all) { setLoadError(true); return; }
+      fill(all);
+      fetchedAt.current = Date.now();
+      startSeen(all.nudges);
+      if (all.code) setCode(all.code);
+      else supabase.rpc("my_code").then(function(res) { if (!cancelled && typeof res.data === "string") setCode(res.data); }, function() {});
+      var p = all.profile;
+      if (!FYLKER.includes(p.city)) setNeedsFylke(true);
 
       // Compute "since last" data
-      if (p && p.last_seen) {
-        var lastSeen = new Date(p.last_seen);
+      if (p.last_seen) {
         var now = new Date();
-        var hoursSince = (now - lastSeen) / (1000 * 60 * 60);
+        var hoursSince = (now - new Date(p.last_seen)) / (1000 * 60 * 60);
         if (hoursSince >= 24) {
           var sinceData = buildNews({
-            userId: userId, city: p.city, lastSeen: p.last_seen, today: now.toISOString().split("T")[0],
-            profiles: profilesRes.data || [], races: racesRes.data || [], entries: allEntries,
-            invited: (Array.isArray(inviteRes.data) ? inviteRes.data : []).filter(function(x) { return x.from_user === userId; }),
-            follows: (followsRes.data || []).map(function(f) { return f.following_id; })
+            userId: userId, city: p.city, lastSeen: p.last_seen, today: localDay(now),
+            profiles: all.profiles, races: all.races, entries: all.entries, follows: all.follows,
+            invited: all.invites.filter(function(x) { return x.from_user === userId; })
           });
           if (sinceData.length > 0) setSinceLast(sinceData);
         }
@@ -370,6 +393,24 @@ export default function Main({ session }) {
     load().catch(function() { if (!cancelled) setLoadError(true); });
     return function() { cancelled = true; };
   }, [userId, loadAttempt]);
+
+  // Kommer man tilbake til en side som har ligget åpen, hentes nytt i det stille. Da ser man ikke gamle løp og løpere.
+  useEffect(function() {
+    var gone = false, busy = false;
+    var back = function() {
+      if (document.visibilityState !== "visible" || busy || !fetchedAt.current || Date.now() - fetchedAt.current < 15 * 60 * 1000) return;
+      busy = true;
+      var before = writeCount();
+      loadAll(userId).then(function(all) {
+        // Har man endret noe imens, beholdes det man ser
+        if (gone || !all || writeCount() !== before) return;
+        fill(all);
+        fetchedAt.current = Date.now();
+      }).catch(function() {}).finally(function() { busy = false; });
+    };
+    document.addEventListener("visibilitychange", back);
+    return function() { gone = true; document.removeEventListener("visibilitychange", back); };
+  }, [userId]);
 
   // Nettleserens tilbakeknapp. Må ligge før all tidlig retur, ellers krasjer React når lastingen er ferdig.
   useEffect(function() {
@@ -406,6 +447,14 @@ export default function Main({ session }) {
     }, function() {});
     return function() { gone = true; };
   }, [editKey]);
+  // Det forsiden spurte om, huskes først når det faktisk er vist
+  useEffect(function() {
+    var s = slot.current;
+    if (!ready || !s || s.noted) return;
+    s.noted = true;
+    if (s.nudge) saveSeen(shown(seen.current, localDay(), s.nudge.kind));
+    if (s.home && seen.current.home !== localDay()) saveSeen({ home: localDay(), homeNo: false });
+  });
   // Før skjermen tegnes, så forsiden ikke blinker forbi
   useLayoutEffect(function() { if (ready && openShared.current) openShared.current(); }, [ready]);
 
@@ -458,7 +507,7 @@ export default function Main({ session }) {
   var fullName = function(p) { return p.first_name + " " + p.last_name; };
   var myEntries = entries.filter(function(e) { return e.user_id === userId; });
   var followingIds = follows;
-  var today = new Date().toISOString().split("T")[0];
+  var today = localDay();
   var totalUsers = profiles.length;
 
   var nav = function(fn) { setFadeKey(function(k) { return k + 1; }); fn(); window.scrollTo(0, 0); };
@@ -495,15 +544,46 @@ export default function Main({ session }) {
   };
 
   var addRaceToMyList = async function(raceId) {
-    if (myEntries.some(function(e) { return e.race_id === raceId; })) return;
+    if (myEntries.some(function(e) { return e.race_id === raceId; })) return true;
     var res = await supabase.from("entries").insert({ user_id: userId, race_id: raceId, goal: "", result: "" }).select().single();
-    if (failed(res)) return;
-    if (res.data) {
+    if (failed(res)) return false;
+    if (res.data) setEntries(function(prev) { return [...prev, res.data]; });
+    var race = races.find(function(r) { return r.id === raceId; });
+    if (!afterAdd(race)) toast(myEntries.length < 2 ? "Lagt til! Du kan sette tidsmål under Profil." : (race ? race.name.trim() : "Løpet") + " er lagt til", 3500);
+    return true;
+  };
+  // Et nytt løp er lagt inn. Første gang: hvem skal du løpe med? Ellers: hva de andre på løpet også løper.
+  var alsoFor = function(race, max) { return alsoRun({ name: race.name, userId: userId, today: today, races: races, entries: entries, groupOf: groupOf, max: max || 3 }); };
+  var alsoLine = function(x) { return [raceLocation(x.race), distanceText(x.group)].filter(Boolean).join(" · "); };
+  var afterAdd = function(race) {
+    setNextAfter(null);
+    if (!race || race.date < today) return false;
+    if (!seen.current.first) { saveSeen({ first: today }); setAdded(null); setAskWho(true); setInviteFor(race.id); return true; }
+    var items = alsoFor(race, 2);
+    setAdded(items.length ? { race: race, items: items } : null);
+    return items.length > 0;
+  };
+  // Har løpet flere distanser, velges den på løpssiden
+  var addOrOpen = function(x) { setAdded(null); if (x.group && x.group.distances.length > 1) { setNextAfter(null); openRace(x.race.id); setChoosingDist(true); } else addRaceToMyList(x.race.id); };
+  var nudgeDone = function(yes) { saveSeen(answered(seen.current, yes)); setSlotGone(true); };
+  var againTogether = async function(n) {
+    if (nudging) return;
+    setNudging(true);
+    var race = n.race;
+    if (!race) {
+      var d = n.distance && findDistance(n.group, n.distance);
+      race = d ? d.race : n.group.main;
+      var res = await supabase.from("entries").insert({ user_id: userId, race_id: race.id, goal: "", result: "" }).select().single();
+      if (failed(res)) { setNudging(false); return; }
       setEntries(function(prev) { return [...prev, res.data]; });
-      if (myEntries.length < 2) {
-        toast("Lagt til! Du kan sette tidsmål under Profil.", 3500);
-      }
     }
+    var got = await sendInvites(race, n.people);
+    setNudging(false);
+    if (!got && !n.race) { nudgeDone(true); return; }
+    if (!got) return;
+    if (!seen.current.first) saveSeen({ first: today, second: today });
+    nudgeDone(true);
+    toast((n.race ? "" : race.name.trim() + " er lagt til. ") + "Sendt til " + nameList(n.people.map(function(id) { return profiles.find(function(p) { return p.id === id; }); }).filter(Boolean)), 4000);
   };
 
   // «Skal du løpe disse igjen?»: legger inn alle de avkryssede på én gang
@@ -515,7 +595,7 @@ export default function Main({ session }) {
     if (failed(res)) return;
     setEntries(function(prev) { return [...prev, ...(res.data || [])]; });
     setAgainPicked([]);
-    toast(list.length === 1 ? list[0].race.name + " er lagt til" : list.length + " løp er lagt til", 3500);
+    if (seen.current.first || !afterAdd(list[0].race)) toast(list.length === 1 ? list[0].race.name + " er lagt til" : list.length + " løp er lagt til", 3500);
   };
   var hideAgain = function(list) {
     var ids = againHidden.concat(list.map(function(x) { return x.id; }));
@@ -528,6 +608,7 @@ export default function Main({ session }) {
     var res = await supabase.rpc("send_invites", { p_race: race.id, p_to: ids });
     if (res.error) { toast(/For mange/.test(res.error.message || "") ? "Du har sendt mange forslag i dag. Prøv igjen i morgen." : "Kunne ikke sende. Sjekk nettet og prøv igjen.", 4000); return null; }
     var got = res.data || [];
+    if (!seen.current.sent) saveSeen({ sent: true });
     setInvites(function(prev) { return prev.concat(got.map(function(id) { return { id: "ny" + race.id + id, race_id: race.id, from_user: userId, to_user: id, created_at: new Date().toISOString() }; })); });
     return got;
   };
@@ -547,7 +628,7 @@ export default function Main({ session }) {
   // Velg distanse på et løp, eller bytt den man har. Et tidsmål gjelder bare distansen det ble satt for.
   var chooseDistance = async function(race, own) {
     if (own && own.race_id === race.id) { setChoosingDist(false); return; }
-    if (!own) await addRaceToMyList(race.id);
+    if (!own) { if (!await addRaceToMyList(race.id)) return; }
     else {
       if (own.allow_guesses) await toggleAllowGuesses(own.id, true);
       if (failed(await supabase.from("entries").update({ race_id: race.id, goal: "", event: null }).eq("id", own.id))) return;
@@ -589,7 +670,7 @@ export default function Main({ session }) {
     if (failed(res)) return;
     if (res.data) setEntries(function(prev) { return [...prev, res.data]; });
     var meet = isMeet(selectedExisting) ? selectedExisting.id : null;
-    toast(selectedExisting.name + " er lagt til");
+    if (!afterAdd(selectedExisting)) toast(selectedExisting.name + " er lagt til");
     setShowAddRace(false);
     setSelectedExisting(null);
     setGoalForExisting({ h: 0, m: 0, s: 0 });
@@ -626,7 +707,7 @@ export default function Main({ session }) {
     setSavingRace(false);
     if (failed(entryRes)) return;
     setEntries(function(prev) { return [...prev, entryRes.data]; });
-    toast(race.name + " er lagt til");
+    if (!afterAdd(race)) toast(race.name + " er lagt til");
     setShowAddRace(false);
     setManualMode(false);
     setNewRace(EMPTY_RACE);
@@ -708,10 +789,17 @@ export default function Main({ session }) {
   };
 
   var updateResult = async function(entryId, status) {
-    var result = status || goalStr(resultH, resultM, resultS);
-    if (failed(await supabase.from("entries").update({ result: result }).eq("id", entryId))) return;
+    await saveResult(entryId, status || goalStr(resultH, resultM, resultS));
+  };
+  var saveResult = async function(entryId, result) {
+    if (failed(await supabase.from("entries").update({ result: result }).eq("id", entryId))) return false;
+    var before = entries.find(function(e) { return e.id === entryId; });
     setEntries(function(prev) { return prev.map(function(e) { return e.id === entryId ? { ...e, result: result } : e; }); });
     setEditingResultId(null);
+    // Første gang tiden legges inn, og løpet er ferskt: hva er ditt neste løp?
+    var race = before && races.find(function(r) { return r.id === before.race_id; });
+    if (race && result && !before.result && result !== "DNS" && daysFrom(race.date, today) <= 45) setNextAfter({ race: race, finished: result !== "DNF" });
+    return true;
   };
 
   var startEditResult = function(entry) {
@@ -834,7 +922,7 @@ export default function Main({ session }) {
       setSelectedProfile(state.pid ? profiles.find(function(p) { return p.id === state.pid; }) || null : null);
       setSelectedRace(state.race ? state.race : state.rid ? races.find(function(r) { return r.id === state.rid; }) || null : null);
       setGlobalSearch(""); setShowSettings(false); setShowAllRaces(false); setShowFollowing(false); setShowAddRace(false);
-      setRaceSortByTime(false); setTempoFilter(null); setFylkeFilter(null); setEtappeFilter(null); setEventFilter(""); setAllYears(false); setDistFilter(""); setChoosingDist(false); setOtherDist(null); setOpenEntry(null); setShowShare(false);
+      setRaceSortByTime(false); setTempoFilter(null); setFylkeFilter(null); setEtappeFilter(null); setEventFilter(""); setAllYears(false); setAdded(null); setNextAfter(null); setDistFilter(""); setChoosingDist(false); setOtherDist(null); setOpenEntry(null); setShowShare(false);
       setShowReport(false); setReportSent(false); setReportCategory(""); setReportComment("");
     });
   };
@@ -868,7 +956,13 @@ export default function Main({ session }) {
     var id = sharedId.current;
     if (!id) return;
     sharedId.current = null;
+    var from = sharedBy();
     clearSharedRace();
+    if (from && races.some(function(r) { return r.id === id; })) {
+      Promise.all([loadSender(from, id), supabase.rpc("invite_sender", { p_code: from })]).then(function(got) {
+        if (got[0] && got[1] && typeof got[1].data === "string") setInvitedBy({ ...got[0], id: got[1].data, race: id });
+      }, function() {});
+    }
     if (races.some(function(r) { return r.id === id; })) openRace(id);
     else toast("Fant ikke løpet. Det kan være slettet.", 4000);
   };
@@ -1076,10 +1170,17 @@ export default function Main({ session }) {
   var canShare = shareItems.some(function(x) { return x.date >= today || (x.result && x.result !== "DNS" && x.result !== "DNF"); });
   var shareOne = shareId && shareItems.find(function(x) { return x.id === shareId; });
   var signupOf = function(race) { return (groupOf(race).races.find(function(x) { return x.signup; }) || {}); };
+  // Er bare noen av distansene utsolgt, sies det hvilke, så ikke hele løpet ser fullt ut
+  var soldOutOnly = function(race) {
+    var all = groupOf(race).races, full = all.filter(function(x) { return x.signup === "sold_out"; });
+    if (!full.length || full.length === all.length) return "";
+    return full.map(function(x) { return displayDistance(x.distance); }).join(", ") + " er utsolgt";
+  };
   // «Åpen» blir fort utdatert, så det vises bare en stund etter at det ble sjekket. Utsolgt og stengt står.
   var signupText = function(race) {
     var x = signupOf(race);
     if (!x.signup || race.date < today) return "";
+    if (soldOutOnly(race)) return soldOutOnly(race);
     if (x.signup === "sold_out") return "Utsolgt";
     if (x.signup === "closed") return "Påmeldingen er stengt";
     return x.signup_checked && daysUntil(x.signup_checked) > -45 ? "Påmeldingen er åpen" : "";
@@ -1100,7 +1201,11 @@ export default function Main({ session }) {
   var inviteCard = function(x, first, open) {
     return <InviteCard key={x.group} first={first} from={x.from} title={x.race.name.trim()} line={[formatDate(x.race.date), displayDistance(x.race.distance), raceLocation(x.race)].filter(Boolean).join(" · ")} soldOut={soldOutNote(x.race)} Avatar={Av} busy={answering} onOpen={open ? function() { openRace(x.race.id); } : null} onAnswer={function(yes) { answerInvite(x, yes); }} />;
   };
-  var shareRace = function(race) { var past = race.date < today; share(race.name.trim(), past ? race.name.trim() + ", " + formatDate(race.date) + ". Se hvem som løp:" : "Skal du løpe " + race.name.trim() + " " + formatDate(race.date) + "? Se hvem andre som skal dit:", raceUrl(race.id)); };
+  var shareRace = function(race) {
+    var past = race.date < today, going = myEntries.some(function(e) { return groupOf(race).ids.includes(e.race_id); }), when = race.name.trim() + " " + formatDate(race.date);
+    if (!past && !seen.current.sent) saveSeen({ sent: true });
+    share(race.name.trim(), past ? race.name.trim() + ", " + formatDate(race.date) + ". Se hvem som løp:" : going ? "Jeg skal løpe " + when + ". Blir du med?" : "Skal du løpe " + when + "? Se hvem andre som skal dit:", raceUrl(race.id, past ? null : code));
+  };
   var ShareRace = function({ race }) {
     return <button onClick={function() { if (race.date < today) shareRace(race); else setInviteFor(race.id); }} style={{ fontFamily: FONT, ...secondary, fontSize: 13, padding: "9px 20px" }}><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: "-2px", marginRight: 7 }}><path d="M12 15V4m0 0L8 8m4-4l4 4M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6" /></svg>{race.date < today ? "Send til noen" : "Foreslå for noen"}</button>;
   };
@@ -1165,9 +1270,9 @@ export default function Main({ session }) {
   };
 
   // Et glasskort med overskrift og valgfri merkelapp til høyre
-  var panel = function(title, badge, body, cls, extra) {
+  var panel = function(title, badge, body, cls, extra, onOpen) {
     return (
-      <section key={title} className={"panel " + (cls || "")} style={{ ...glass, borderRadius: 22, padding: "18px 20px", boxSizing: "border-box", minWidth: 0, ...extra }}>
+      <section key={title} className={"panel " + (cls || "")} onClick={onOpen} style={{ ...glass, borderRadius: 22, padding: "18px 20px", boxSizing: "border-box", minWidth: 0, ...extra }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, minHeight: 26, marginBottom: 8 }}>
           <h2 style={eyebrow}>{title}</h2>
           {badge && <span style={{ fontSize: 11, fontWeight: 500, color: T1, border: "1px solid " + EDGE, borderRadius: 12, padding: "4px 10px", whiteSpace: "nowrap" }}>{badge}</span>}
@@ -1227,7 +1332,7 @@ export default function Main({ session }) {
       return { m: MONTHS[d.getMonth()], n: mine.filter(function(x) { return x.date.startsWith(key); }).length };
     });
     var max = Math.max.apply(null, cols.map(function(c) { return c.n; }).concat([1]));
-    return panel("Din sesong", null, (
+    return panel("Din sesong", <button onClick={function(e) { e.stopPropagation(); openProfile(profile); }} style={{ font: "inherit", color: T1, background: "none", border: "none", padding: 0, cursor: "pointer" }}>Se løpene dine ›</button>, (
       <div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><span style={{ ...bigNumber, fontSize: 44 }}>{mine.length}</span><span style={{ fontSize: 14, fontWeight: 500 }}>{mine.length === 1 ? "planlagt løp" : "planlagte løp"}</span></div>
         <div style={{ fontSize: 12, color: T2, marginTop: 20 }}>Antall løp per måned</div>
@@ -1243,7 +1348,7 @@ export default function Main({ session }) {
           })}
         </div>
       </div>
-    ), cls);
+    ), cls, { cursor: "pointer" }, function() { openProfile(profile); });
   };
 
   // Fylke prompt
@@ -1273,7 +1378,7 @@ export default function Main({ session }) {
         .nav{position:fixed;z-index:100;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:2px;padding:6px;border-radius:26px;width:min(calc(100% - 32px),400px);box-sizing:border-box}
         .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 7px;border-radius:20px;border:none;cursor:pointer;font-size:11px;font-weight:600;transition:background .2s,color .2s}
         .cols,.col{display:flex;flex-direction:column;gap:14px} .col{display:contents}
-        .o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}.o8{order:8}
+        .o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}.o8{order:8}.o9{order:9}
         .foot{padding-bottom:calc(118px + env(safe-area-inset-bottom)) !important}
         .panel>.race-item:last-child,.runner:last-child{border-bottom:none !important}
         .carousel-arrows{display:none}
@@ -1305,10 +1410,17 @@ export default function Main({ session }) {
         if (own) race = races.find(function(x) { return x.id === own.race_id; }) || race;
         var known = people.filter(function(p) { return followingIds.includes(p.id) && !p.is_private; }).sort(function(a, b) { return fullName(a).localeCompare(fullName(b), "nb"); });
         var extra = getPeopleSuggestions().map(function(x) { return x.profile; }).filter(function(p) { return !known.some(function(k) { return k.id === p.id; }); }).slice(0, 8);
-        return <InviteRace title={race.name.trim()} line={[formatDate(race.date), displayDistance(race.distance), raceLocation(race)].filter(Boolean).join(" · ")} soldOut={soldOutNote(race)} suggested={known.concat(extra)} find={findPeople}
-          going={entriesOf(race.id).map(function(e) { return e.user_id; })} invited={invites.filter(function(x) { return x.from_user === userId && g.ids.includes(x.race_id); }).map(function(x) { return x.to_user; })}
-          Avatar={Av} onSend={function(ids) { return sendInvites(race, ids); }} onShare={function() { shareRace(race); }} onClose={function() { setInviteFor(null); }} />;
+        var goingIds = entriesOf(race.id).map(function(e) { return e.user_id; });
+        return <InviteRace heading={askWho ? "Hvem skal du løpe med?" : undefined} closeText={askWho ? "Ikke nå" : null} title={race.name.trim()} line={[formatDate(race.date), displayDistance(race.distance), raceLocation(race)].filter(Boolean).join(" · ")} soldOut={soldOutNote(race)} suggested={known.concat(extra).sort(function(a, b) { return goingIds.includes(a.id) - goingIds.includes(b.id); })} find={findPeople}
+          going={goingIds} invited={invites.filter(function(x) { return x.from_user === userId && g.ids.includes(x.race_id); }).map(function(x) { return x.to_user; })}
+          Avatar={Av} onSend={function(ids) { return sendInvites(race, ids); }} onShare={function() { shareRace(race); }} onClose={function() { setInviteFor(null); setAskWho(false); }} />;
       })()}
+      {nextAfter && !shareOne && (function() {
+        var mine = racesOf(userId).filter(function(r) { return r.date >= today; }).sort(function(a, b) { return a.date.localeCompare(b.date); })[0];
+        return <NextRace done={nextAfter.race} next={mine ? "Neste på lista di er " + mine.name.trim() + ", om " + daysUntil(mine.date) + (daysUntil(mine.date) === 1 ? " dag." : " dager.") : ""} suggestions={alsoFor(nextAfter.race)} lineOf={alsoLine} onAdd={addOrOpen} onOpen={function(r) { openRace(r.id); }}
+          onSearch={function() { setNextAfter(null); openAddRace(); }} onShare={nextAfter.finished ? function() { setShareId(nextAfter.race.id); setNextAfter(null); } : null} onClose={function() { setNextAfter(null); }} />;
+      })()}
+      {added && !inviteFor && !nextAfter && <AddedRace race={added.race} items={added.items} lineOf={alsoLine} onAdd={addOrOpen} onOpen={function(r) { openRace(r.id); }} onClose={function() { setAdded(null); }} />}
       {shareOne && <ShareOne name={fullName(profile)} item={shareOne} today={today} onClose={function() { setShareId(null); }} />}
       <nav className="nav" aria-label="Hovedmeny" style={{ ...glass, background: "rgba(30,29,32,0.74)", boxShadow: "0 12px 40px rgba(6,5,7,0.5)" }}>
         {[{ label: "Løp", v: "races", action: goRaces, d: "M5 21V4m0 1c4-2.5 7 2.5 14 0v9c-7 2.5-10-2.5-14 0" }, { label: "Oversikt", v: "feed", action: goFeed, d: "M4 6.5h16v13H4zM4 10.5h16M8.500 4v4M15.500 4v4" }, { label: "Løpere", v: "people", action: function() { goPeople(); }, d: "M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.4-3.600 3-5.500 6.500-5.500s6.100 1.900 6.500 5.500M16 5a3.300 3.300 0 0 1 0 6.200M18 14.900c2 .8 3.200 2.500 3.500 5.100" }, { label: "Profil", v: "myprofile", action: function() { openProfile(profile); }, d: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20.500c.6-4 3.500-6 7.500-6s6.900 2 7.500 6" }].map(function(tab) {
@@ -1331,10 +1443,20 @@ export default function Main({ session }) {
             var ps = entriesOf(id).filter(function(e) { return e.user_id !== userId; }).map(function(e) { return profiles.find(function(p) { return p.id === e.user_id; }); }).filter(Boolean);
             return ps.sort(function(a, b) { return followingIds.includes(b.id) - followingIds.includes(a.id); });
           };
-          var withOthers = ahead.filter(function(x) { return !(showHero && sameRace(x, hero.race)); }).map(function(x) { return { race: x, people: runnersIn(x.id) }; }).filter(function(x) { return x.people.length; });
+          // Denne uken eller helgen. Skjer det ingenting, vises det neste på lista.
+          var sunday = localDay(new Date(new Date().setDate(new Date().getDate() + (7 - (new Date().getDay() || 7)))));
+          var saturday = localDay(new Date(new Date().setDate(new Date().getDate() + (6 - (new Date().getDay() || 7)))));
+          var thisWeek = ahead.filter(function(x) { return x.date <= sunday; });
+          var nextUp = ahead.filter(function(x) { return x.date > sunday; });
+          var week = thisWeek.length ? thisWeek : nextUp.filter(function(x) { return daysFrom(nextUp[0].date, x.date) <= 1; });
+          var weekTitle = !thisWeek.length ? "Neste på lista" : thisWeek[0].date >= saturday ? "Denne helgen" : "Denne uken";
+          var weekShown = weekAll ? week : week.slice(0, 4);
+          var inWeek = function(x) { return week.some(function(y) { return y.id === x.id; }); };
+          var withOthers = ahead.filter(function(x) { return !(showHero && sameRace(x, hero.race)) && !inWeek(x); }).map(function(x) { return { race: x, people: runnersIn(x.id) }; }).filter(function(x) { return x.people.length; });
           var byFollowed = withOthers.filter(function(x) { return followingIds.includes(x.people[0].id); });
           var byRest = withOthers.filter(function(x) { return !byFollowed.includes(x); }).sort(function(a, b) { return b.people.length - a.people.length || a.race.date.localeCompare(b.race.date); });
-          var othersShown = showAllRaces ? [byFollowed, byRest] : [byFollowed.slice(0, 5), byRest.slice(0, Math.max(3, 6 - byFollowed.length))];
+          // De med flest løpere plukkes ut, men vises i datorekkefølge
+          var othersShown = (showAllRaces ? [byFollowed, byRest] : [byFollowed.slice(0, 5), byRest.slice(0, Math.max(3, 6 - byFollowed.length))]).map(function(l) { return l.slice().sort(function(a, b) { return a.race.date.localeCompare(b.race.date); }); });
           var othersRow = function(x, i, l) {
             var add = <button onClick={function(e) { e.stopPropagation(); if (groupOf(x.race).distances.length > 1) openRace(x.race.id); else addRaceToMyList(x.race.id); }} aria-label={"Legg til " + x.race.name} style={{ ...pill(false, true), flexShrink: 0 }}>Legg til</button>;
             return raceRow(x.race, hasRaces ? <AvStack participants={x.people} /> : add, nameList(x.people), i === l.length - 1);
@@ -1342,21 +1464,45 @@ export default function Main({ session }) {
           var knownPeople = getPeopleSuggestions().slice(0, 3);
           var top = popularIds.map(function(id) { return profiles.find(function(p) { return p.id === id; }); }).filter(Boolean);
           var again = racesAgain({ userId: userId, today: today, races: races, entries: entries, groupOf: groupOf, hidden: againHidden.concat(incoming.map(function(x) { return x.group; })) });
+          // Det ene forsiden spør om i dette besøket. Bestemmes én gang, så ingenting nytt dukker opp mens man er der.
+          if (!slot.current) {
+            var ownAhead = racesOf(userId).filter(function(r) { return r.date >= today; }).sort(function(a, b) { return a.date.localeCompare(b.date); });
+            var near = popularNear({ city: profile.city, userId: userId, today: today, races: races, entries: entries, profiles: profiles, groupOf: groupOf, max: 6 }).filter(function(x) { return !again.some(function(a) { return a.id === x.group.id; }); });
+            var lacking = missingResult({ userId: userId, today: today, races: races, entries: entries, seen: seen.current, skip: function(r) { return isMeet(r) || isStafett(r.name); } });
+            var busy = !!lacking || incoming.length > 0;
+            var nudge = busy ? null : pickNudge({ seen: seen.current, today: today, ahead: ownAhead, sent: !!seen.current.sent || invites.some(function(x) { return x.from_user === userId; }), near: near.slice(0, 3),
+              again: runTogetherAgain({ userId: userId, today: today, races: races, entries: entries, profiles: profiles, follows: followingIds, invites: invites, groupOf: groupOf }) });
+            slot.current = { result: lacking, nudge: nudge, near: near, home: !busy && !nudge && ownAhead.length > 0 && askHome(seen.current, today) && canInstall() };
+          }
+          var asked = slotGone ? {} : slot.current;
+          if (asked.nudge && asked.nudge.kind === "again") again = again.filter(function(x) { return x.id !== asked.nudge.group.id; });
+          var nearNow = slot.current.near.filter(function(x) { return !myEntries.some(function(e) { return x.group.ids.includes(e.race_id); }); });
           var picked = again.filter(function(x) { return againPicked.includes(x.id); });
           var againIds = again.map(function(x) { return x.id; });
           var sug = getRaceSuggestions().filter(function(x) { var g = groupOf(x.race).id; return !againIds.includes(g) && !incoming.some(function(q) { return q.group === g; }) && !othersShown.some(function(l) { return l.some(function(q) { return q.race.id === g; }); }); });
-          var upcoming = ahead.filter(function(x) { return !(showHero && sameRace(x, hero.race)); });
-          var types = RACE_TYPES.filter(function(t) { return upcoming.some(function(x) { return x.type === t[0]; }); });
-          var matching = typeFilter ? upcoming.filter(function(x) { return x.type === typeFilter; }) : upcoming;
+          var filtering = typeFilter || monthFilter || kmFilter;
+          var allAhead = ahead.filter(function(x) { return !(showHero && sameRace(x, hero.race)); });
+          var upcoming = filtering ? allAhead : allAhead.filter(function(x) { return !inWeek(x); });
+          var monthsAhead = allAhead.map(function(x) { return x.date.slice(0, 7); }).filter(function(m, i, l) { return l.indexOf(m) === i; });
+          var FULL = ["Januar","Februar","Mars","April","Mai","Juni","Juli","August","September","Oktober","November","Desember"];
+          var kmGroup = DISTANCE_GROUPS.find(function(g) { return g[0] === kmFilter; });
+          var types = RACE_TYPES.filter(function(t) { return allAhead.some(function(x) { return x.type === t[0]; }); });
+          var matching = upcoming.filter(function(x) { return (!typeFilter || x.type === typeFilter) && (!monthFilter || x.date.startsWith(monthFilter)) && (!kmGroup || groupOf(x).distances.some(function(d) { var k = distanceKm(d.label); return k && kmGroup[2](k); })); });
+          var filterS = function(on) { return { ...selS, width: "auto", flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, padding: "9px 34px 9px 15px", borderRadius: 20, border: "1px solid " + (on ? ACCENT : EDGE), backgroundColor: on ? ACCENT_SOFT : "rgba(255,255,255,0.07)" }; };
+          // «Hva er ditt første løp i 2027?» fra midten av november til ut april, når man ikke har løpt noe det året
+          var nowDate = new Date(), askYear = today.slice(5) >= "11-15" ? nowDate.getFullYear() + 1 : nowDate.getMonth() < 4 ? nowDate.getFullYear() : null;
+          var firstQ = askYear && !racesOf(userId).some(function(r) { return r.date.startsWith(String(askYear)); }) ? "første løp i " + askYear + "?" : "neste løp?";
+          var focusSearch = function(e) { if (e) e.stopPropagation(); window.scrollTo({ top: 0, behavior: "smooth" }); var el = document.getElementById("main-search"); if (el) el.focus({ preventScroll: true }); };
+          var lineNear = function(x) { return [raceLocation(x.race), distanceText(x.group)].filter(Boolean).join(" · "); };
           var other = matching.slice(0, aheadLimit);
           var more = function(label, fn) { return <div style={{ paddingTop: 12 }}><button onClick={fn} style={pill(false, false)}>{label}</button></div>; };
           var dateLine = new Date().toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" });
           return (
             <div style={{ paddingBottom: 20 }}>
               <div style={{ padding: "30px 4px 22px" }}>
-                <div style={{ fontSize: 13, color: T2, marginBottom: 8 }}>{hasRaces || followingIds.length ? dateLine.charAt(0).toUpperCase() + dateLine.slice(1) : "Velkommen til startlista"}</div>
+                <div style={{ fontSize: 13, color: T2, marginBottom: 8 }}>{hasRaces ? dateLine.charAt(0).toUpperCase() + dateLine.slice(1) : myEntries.length || followingIds.length ? "Hei, " + profile.first_name : "Velkommen til startlista"}</div>
                 <h1 style={{ fontSize: "clamp(29px, 8.2vw, 42px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.12, margin: 0, textWrap: "balance" }}>
-                  {hasRaces || followingIds.length ? <>Hei, {profile.first_name}</> : <>Hva er <span style={{ color: T3 }}>ditt neste løp?</span></>}
+                  {hasRaces ? <>Hei, {profile.first_name}</> : <>Hva er <span style={{ color: T3 }}>ditt {firstQ}</span></>}
                 </h1>
                 <div style={{ fontSize: 13, color: T2, marginTop: 12 }}>{!hasRaces ? "Legg til et løp, og se hvem andre som skal dit." : !followingIds.length ? "Søk etter løpere du kjenner, og følg dem." : totalUsers + " løpere er med på startlista"}</div>
               </div>
@@ -1371,6 +1517,31 @@ export default function Main({ session }) {
                   <h2 style={{ ...eyebrow, padding: "8px 0 4px" }}>{incoming.length === 1 ? "Forslag til deg" : incoming.length + " forslag til deg"}</h2>
                   {incoming.map(function(x, i) { return inviteCard(x, i === 0, true); })}
                 </section>
+              )}
+
+              {asked.result && <HowDidItGo race={asked.result.race} when={formatDate(asked.result.race.date)} goal={asked.result.entry.goal}
+                onSave={async function(t) { if (await saveResult(asked.result.entry.id, formatGoalTime(t.h, t.m, t.s))) setSlotGone(true); }}
+                onDnf={async function() { if (await saveResult(asked.result.entry.id, "DNF")) setSlotGone(true); }}
+                onSkip={function() { saveSeen({ result: (seen.current.result || []).concat(asked.result.entry.id).slice(-60) }); setSlotGone(true); }} />}
+
+              {asked.nudge && (function() {
+                var n = asked.nudge, r = n.race, left = r ? daysUntil(r.date) : 0, inDays = left === 0 ? "i dag" : left === 1 ? "i morgen" : "om " + left + " dager";
+                var ask = function() { nudgeDone(true); setInviteFor(r.id); };
+                if (n.kind === "again") return <AgainTogether race={n.race || n.group.main} names={n.people.map(function(id) { var p = profiles.find(function(q) { return q.id === id; }); return p ? p.first_name : ""; }).filter(Boolean)} year={n.year} going={n.going} busy={nudging} onYes={function() { againTogether(n); }} onNo={function() { nudgeDone(false); }} />;
+                if (n.kind === "near") return nearNow.length > 0 && <Ask eyebrow="Populært i området ditt" title="Noe for deg?" onClose={function() { nudgeDone(false); }}><div style={{ marginTop: 8 }}>{nearNow.slice(0, 3).map(function(x, i) { return <MiniRace key={x.group.id} race={x.race} first={!i} line={lineNear(x)} onAdd={function() { saveSeen(answered(seen.current, true)); addOrOpen(x); }} onOpen={function() { openRace(x.race.id); }} />; })}</div></Ask>;
+                return <Ask eyebrow={n.kind === "who" ? "Hvem skal du løpe med?" : left + " dager igjen"} title={r.name.trim()} onClose={function() { nudgeDone(false); }}
+                  text={n.kind === "who" ? "Du skal løpe " + inDays + ". Spør noen du kjenner, så ser dere hverandre på lista." : "Vil du ha med noen? Spør dem, så ser dere hverandre på lista."}>
+                  <Buttons yes="Inviter noen" onYes={ask} no="Ikke nå" onNo={function() { nudgeDone(false); }} />
+                </Ask>;
+              })()}
+
+              {asked.home && <HomeScreenCard onNo={function() { saveSeen({ homeNo: true }); setSlotGone(true); }} onDone={function() { saveSeen({ homeDone: true }); setSlotGone(true); }} />}
+
+              {!hasRaces && nearNow.length > 0 && (
+                <Ask eyebrow="Populært i området ditt" title="Velg et løp, så er du i gang">
+                  <div style={{ marginTop: 8 }}>{nearNow.slice(0, 4).map(function(x, i) { return <MiniRace key={x.group.id} race={x.race} first={!i} line={lineNear(x)} onAdd={function() { addOrOpen(x); }} onOpen={function() { openRace(x.race.id); }} />; })}</div>
+                  <div style={{ paddingTop: 12, borderTop: "1px solid " + LINE }}><button onClick={focusSearch} style={pill(false, false)}>Søk etter et annet løp</button></div>
+                </Ask>
               )}
 
               {again.length > 0 && (
@@ -1423,34 +1594,43 @@ export default function Main({ session }) {
               <div className="cols">
                 <div className="col">
                   {showHero && countdownPanel(hero.race, hero.isOwn ? "Neste løp" : "Neste blant dem du følger", heroGoal, heroFriends, entriesOf(hero.race.id).length + " påmeldt" + (heroFriends.length ? " · " + heroFriends.length + " du følger" : ""), "o1")}
+                  {week.length > 0 && panel(weekTitle, null, <div>
+                    {weekShown.map(function(x, i) { var ps = runnersIn(x.id); return raceRow(x, ps.length ? <AvStack participants={ps} /> : null, null, i === weekShown.length - 1); })}
+                    {week.length > weekShown.length && more("Vis alle (" + week.length + ")", function() { setWeekAll(true); })}
+                  </div>, "o2")}
                   {withOthers.length > 0 && panel("Dette skal andre løpe", null, <div>
                     {byFollowed.length > 0 && <div style={{ fontSize: 13, fontWeight: 600, margin: "2px 0 4px" }}>Dem du følger</div>}
                     {othersShown[0].map(othersRow)}
                     {byRest.length > 0 && byFollowed.length > 0 && <div style={{ fontSize: 13, fontWeight: 600, margin: "18px 0 4px" }}>Andre på startlista</div>}
                     {othersShown[1].map(othersRow)}
                     {!showAllRaces && withOthers.length > othersShown[0].length + othersShown[1].length && more("Se alle (" + withOthers.length + ")", function() { setShowAllRaces(true); })}
-                  </div>, "o2")}
-                  {upcoming.length > 0 && panel("Kommende løp", null, <div>
+                  </div>, "o3")}
+                  {allAhead.length > 0 && panel("Kommende løp", null, <div>
                     {types.length > 1 && <TypeChips types={types} value={typeFilter} onChange={function(v) { setTypeFilter(v); setAheadLimit(6); }} />}
+                    {(allAhead.length > 6 || filtering) && <div style={{ display: "flex", gap: 8, margin: "2px 0 8px" }}>
+                      <select aria-label="Måned" value={monthFilter} onChange={function(e) { setMonthFilter(e.target.value); setAheadLimit(6); }} style={filterS(monthFilter)}><option value="">Alle måneder</option>{monthsAhead.map(function(m) { return <option key={m} value={m}>{FULL[Number(m.slice(5)) - 1] + (m.slice(0, 4) !== today.slice(0, 4) ? " " + m.slice(0, 4) : "")}</option>; })}</select>
+                      <select aria-label="Distanse" value={kmFilter} onChange={function(e) { setKmFilter(e.target.value); setAheadLimit(6); }} style={filterS(kmFilter)}><option value="">Alle distanser</option>{DISTANCE_GROUPS.map(function(g) { return <option key={g[0]} value={g[0]}>{g[1]}</option>; })}</select>
+                    </div>}
                     {other.map(function(x, i) { return raceRow(x, friendsIn(x.id).length ? <AvStack participants={friendsIn(x.id)} /> : null, null, i === other.length - 1); })}
-                    {!other.length && <div style={{ fontSize: 14, color: T2, padding: "12px 0" }}>Ingen kommende løp av denne typen.</div>}
+                    {!other.length && <div style={{ fontSize: 14, color: T2, padding: "12px 0" }}>Ingen løp passer med det du har valgt.</div>}
                     <div style={{ paddingTop: 12, display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {filtering && <button onClick={function() { setTypeFilter(""); setMonthFilter(""); setKmFilter(""); setAheadLimit(6); }} style={pill(false, false)}>Nullstill</button>}
                       {matching.length > aheadLimit && <button onClick={function() { setAheadLimit(aheadLimit + 20); }} style={pill(false, false)}>Vis flere ({matching.length - aheadLimit})</button>}
-                      <button onClick={function(e) { e.stopPropagation(); window.scrollTo({ top: 0, behavior: "smooth" }); var el = document.getElementById("main-search"); if (el) el.focus({ preventScroll: true }); }} style={pill(false, false)}>Søk etter løp</button>
+                      <button onClick={focusSearch} style={pill(false, false)}>Søk etter løp</button>
                     </div>
-                  </div>, "o4")}
+                  </div>, "o5")}
                   {sug.length > 0 && panel("Forslag til løp", null, <div>{sug.map(function(x, i) {
                     var right = !hasRaces ? <button onClick={function(e) { e.stopPropagation(); addRaceToMyList(x.race.id); }} aria-label={"Legg til " + x.race.name} style={{ ...pill(false, true), flexShrink: 0 }}>Legg til</button> : x.total > 0 ? countLabel(x.total) : <span aria-hidden="true" style={{ color: T3 }}>›</span>;
                     return raceRow(x.race, right, displayDistance(x.race.distance) + " · " + suggestionReason(x), i === sug.length - 1);
-                  })}</div>, showHero || withOthers.length ? "o7" : "o1")}
+                  })}</div>, showHero || withOthers.length || week.length ? "o8" : "o1")}
                 </div>
                 <div className="col">
-                  {seasonPanel("o3")}
-                  {knownPeople.length > 0 && panel("Løpere du kanskje kjenner", null, <div>{knownPeople.map(function(x) { return personRow(x.profile, x.reason); })}{more("Finn flere løpere", function() { goPeople(); })}</div>, "o5")}
+                  {seasonPanel("o4")}
+                  {knownPeople.length > 0 && panel("Løpere du kanskje kjenner", null, <div>{knownPeople.map(function(x) { return personRow(x.profile, x.reason); })}{more("Finn flere løpere", function() { goPeople(); })}</div>, "o6")}
                   {top.length >= 3 && panel("Mest fulgt", null, <div>
                     {(showAllTopRunners ? top : top.slice(0, 3)).map(function(p) { return personRow(p, p.city || ""); })}
                     {top.length > 3 && !showAllTopRunners && more("Se alle (" + top.length + ")", function() { setShowAllTopRunners(true); })}
-                  </div>, "o6")}
+                  </div>, "o7")}
                 </div>
               </div>
               <div style={{ textAlign: "center", marginTop: 26 }}><button onClick={shareSite} style={secondary}>Inviter en løpevenn</button></div>
@@ -1980,17 +2160,26 @@ export default function Main({ session }) {
           var labels = inScope.map(distOf).filter(function(x, i, l) { return l.indexOf(x) === i; });
           var scopeDistance = labels.length === 1 ? labels[0] : labels.length ? null : selectedRace.distance;
           var ownEntries = myEntries.filter(function(e) { return grp.ids.includes(e.race_id); });
+          var fromFriend = !!invitedBy && grp.ids.includes(invitedBy.race) && !ownEntries.length && selectedRace.date >= today && !incoming.some(function(q) { return q.group === grp.id; });
           return (
           <div style={{ padding: "28px 0 20px" }}>
             <h1 style={{ fontSize: "clamp(29px, 8.2vw, 38px)", fontWeight: 500, margin: "0 0 10px", letterSpacing: "-0.035em", lineHeight: 1.12 }}>{grp.main.name}</h1>
             <div style={{ fontSize: 14, color: T2, marginBottom: 8 }}>{raceLocation(selectedRace)} · {many ? distanceText(grp) : displayDistance(selectedRace.distance)} · {selectedRace.end_date && selectedRace.end_date > selectedRace.date ? formatSpan(selectedRace.date, selectedRace.end_date) : formatDate(selectedRace.date)}</div>
             {raceTypeLabel(selectedRace.type) && <span style={{ display: "inline-block", fontSize: 11, fontWeight: 600, color: T2, background: "rgba(255,255,255,0.10)", border: "1px solid " + EDGE, padding: "3px 10px", borderRadius: 10, marginBottom: 8 }}>{[raceTypeLabel(selectedRace.type), inOut(selectedRace)].filter(Boolean).join(" · ")}</span>}
-            {grp.main.user_created && <div style={{ fontSize: 11, color: T3, marginBottom: 8 }}>Lagt til av bruker — verifiser dato hos arrangør</div>}
+            {grp.main.user_created && !grp.races.some(function(r) { return r.date_checked; }) && <div style={{ fontSize: 11, color: T3, marginBottom: 8 }}>Lagt til av bruker — verifiser dato hos arrangør</div>}
+            {selectedRace.date >= today && grp.races.some(function(r) { return r.date_checked; }) && <div style={{ fontSize: 12, color: ACCENT, fontWeight: 500, marginBottom: 8 }}>✓ Datoen er bekreftet hos arrangøren</div>}
             <div style={{ fontSize: 12, color: T3, marginBottom: 20 }}>{(function(n) { return n === 1 ? "1 løper registrert" : n + " løpere registrert"; })(entriesOf(selectedRace.id).length)}</div>
 
             {(function() { var x = incoming.find(function(q) { return q.group === grp.id; }); return x ? <section style={inviteBox}>{inviteCard(x, true, false)}</section> : null; })()}
 
-            {!ownEntries.length ? (
+            {fromFriend && (function() {
+              var who = profiles.find(function(p) { return p.id === invitedBy.id; });
+              var follow = !!who && !who.is_private && !followingIds.includes(who.id);
+              return <InvitedBy name={invitedBy.first_name} going={invitedBy.going} race={grp.main} follow={follow} busy={nudging} distances={grp.distances.map(function(d) { return { label: d.label, text: displayDistance(d.label), id: d.race.id }; })}
+                onNo={function() { setInvitedBy(null); }} onYes={async function(d) { setNudging(true); var ok = await addRaceToMyList(d.id); if (ok && follow) await toggleFollow(who.id); setNudging(false); }} />;
+            })()}
+
+            {fromFriend ? null : !ownEntries.length ? (
               <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", marginBottom: choosingDist ? 14 : 28 }}>
                 <button onClick={function() { if (many) setChoosingDist(!choosingDist); else addRaceToMyList(selectedRace.id); }} aria-expanded={many ? choosingDist : undefined} style={{ fontSize: 13, fontWeight: 600, padding: "9px 24px", borderRadius: 22, border: "1px solid #fff", background: "#fff", color: INK, cursor: "pointer", fontFamily: FONT }}>+ Legg til i mine løp</button>
                 <ShareRace race={selectedRace} />
@@ -2004,7 +2193,7 @@ export default function Main({ session }) {
 
             {!isMeet(selectedRace) && !isStafett(selectedRace.name) && (function() {
               var own = ownEntries.length === 1 ? ownEntries[0] : null;
-              if (ownEntries.length > 1 || (own && own.result)) return null;
+              if (ownEntries.length > 1 || (own && own.result) || fromFriend) return null;
               if (!choosingDist) return <div style={{ margin: "-14px 0 20px" }}><button onClick={function() { setChoosingDist(true); if (!many) setOtherDist(""); }} style={{ fontFamily: FONT, fontSize: 12, color: T2, background: "none", border: "none", padding: "4px 0", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}>{own ? "Bytt distanse" : many ? "Se distansene" : "Skal du løpe en annen distanse?"}</button></div>;
               return (
                 <section style={{ ...gCard, borderRadius: 20, padding: "16px 20px 18px", marginBottom: 20 }}>
@@ -2061,6 +2250,11 @@ export default function Main({ session }) {
                   )}
                 </div>
               );
+            })()}
+
+            {selectedRace.date >= today && (function() {
+              var items = alsoFor(selectedRace);
+              return items.length > 0 && panel("De som løper dette, løper også", null, <div>{items.map(function(x, i) { return raceRow(x.race, <span aria-hidden="true" style={{ color: T3 }}>›</span>, alsoLine(x), i === items.length - 1); })}</div>, "", { marginBottom: 14 });
             })()}
 
             <div style={{ marginBottom: 20 }}>

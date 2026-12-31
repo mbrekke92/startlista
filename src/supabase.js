@@ -1,7 +1,6 @@
-import { createClient } from '@supabase/supabase-js'
-
-const supabaseUrl = 'https://razcbbvvmtyedfgciogc.supabase.co'
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJhemNiYnZ2bXR5ZWRmZ2Npb2djIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1NjM3NzYsImV4cCI6MjA5MDEzOTc3Nn0.x0uu3O8pwNAb4k8CrQb3rRWMGTjn8XAQ9nF9YfHTR6o'
+import { AuthClient } from '@supabase/auth-js'
+import { PostgrestClient } from '@supabase/postgrest-js'
+import { supabaseUrl, supabaseAnonKey, storageKey } from './config.js'
 
 // Går klokka på enheten feil, tror nettleseren at en utløpt innlogging fortsatt gjelder, og alt blir avvist (401).
 // Da fornyes innloggingen én gang, og det samme prøves på nytt.
@@ -45,7 +44,23 @@ const storage = {
   removeItem(key) { kept.delete(key); try { window.localStorage.removeItem(key); } catch { /* bare i minnet */ } },
 };
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, { global: { fetch: patientFetch }, auth: { storage } })
+// Bare innlogging og database. Hele supabase-js har også fillagring og sanntid, som siden ikke bruker, og som gjorde den tregere å laste.
+const auth = new AuthClient({
+  url: supabaseUrl + '/auth/v1', headers: { Authorization: 'Bearer ' + supabaseAnonKey, apikey: supabaseAnonKey },
+  storageKey, storage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: true, flowType: 'implicit', fetch: patientFetch,
+})
+let writes = 0 // endringer brukeren har gjort siden siden ble åpnet
+export const writeCount = () => writes
+const signedFetch = async (url, options) => {
+  if (options && options.method && !['GET', 'HEAD'].includes(options.method) && !/\/rpc\/(start_data|popular_runners|my_invites|my_code|invite_sender|public_)/.test(String(url))) writes++
+  const { data } = await auth.getSession()
+  const headers = new Headers(options && options.headers)
+  headers.set('apikey', supabaseAnonKey)
+  headers.set('Authorization', 'Bearer ' + (data.session ? data.session.access_token : supabaseAnonKey))
+  return patientFetch(url, { ...options, headers })
+}
+const rest = new PostgrestClient(supabaseUrl + '/rest/v1', { schema: 'public', fetch: signedFetch })
+export const supabase = { auth, from: (table) => rest.from(table), rpc: (...args) => rest.rpc(...args) }
 supabase.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") kept.clear(); }) // også når man logger ut i en annen fane
 
 // Databasen gir høyst 1000 rader om gangen. Uten dette ville løpere forsvinne fra listene når det blir mange.

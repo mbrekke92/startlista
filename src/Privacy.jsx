@@ -46,7 +46,7 @@ export default function Privacy({ onBack }) {
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Synlighet</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Ditt navn, fylke, planlagte løp, tidsmål, sluttider, løpsrapporter og når du sist endret profilen er synlig for alle innloggede brukere. Besøkende som ikke er innlogget, ser bare løpene og antall påmeldte, ikke hvem, med mindre du selv deler en lenke til planen din. Tilbakemeldinger du sender oss vises ikke for andre brukere. E-postadressen din er ikke synlig for andre. Hvem du følger er kun synlig for deg selv. Foreslår du et løp for noen, ser bare den personen at det kom fra deg. Takker du nei til et forslag, får ikke avsenderen vite det.
+              Ditt navn, fylke, planlagte løp, tidsmål, sluttider, løpsrapporter og når du sist endret profilen er synlig for alle innloggede brukere. Besøkende som ikke er innlogget, ser bare løpene og antall påmeldte, ikke hvem, med mindre du selv deler en lenke. Sender du noen lenken til et løp, ser de som åpner den, fornavnet ditt og om du selv skal løpe. Tilbakemeldinger du sender oss vises ikke for andre brukere. E-postadressen din er ikke synlig for andre. Hvem du følger er kun synlig for deg selv. Foreslår du et løp for noen, ser bare den personen at det kom fra deg. Takker du nei til et forslag, får ikke avsenderen vite det.
             </p>
           </section>
 
@@ -60,7 +60,7 @@ export default function Privacy({ onBack }) {
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Når du deler sesongen din</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Du kan slå på en lenke til planen din. Da kan alle som har lenken, se navnet ditt og de kommende løpene dine, også uten konto. Tidsmål vises bare hvis du velger det. Lenken er av til du slår den på, og slutter å virke når du slår den av, gjør kontoen privat eller sletter den. Bildene du deler, lages på din egen enhet og lagres ikke hos oss. Et bilde du har delt et annet sted, kan vi ikke trekke tilbake.
+              Du kan slå på en lenke til planen din, og velge en egen adresse, som startlista.no/navn. Da kan alle som har lenken, se navnet ditt og de kommende løpene dine, også uten konto. Tidsmål vises bare hvis du velger det. Lenken er av til du slår den på, og slutter å virke når du slår den av, gjør kontoen privat eller sletter den. Bildene du deler, lages på din egen enhet og lagres ikke hos oss. Et bilde du har delt et annet sted, kan vi ikke trekke tilbake.
             </p>
           </section>
 

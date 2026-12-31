@@ -1,10 +1,10 @@
 // startlista service worker.
 // Siden hentes alltid fra nettet først, så brukerne får nye versjoner med en gang.
 // Lagret kopi brukes bare uten nett. Data fra Supabase lagres aldri her.
-const CACHE = 'startlista-v1'
+const CACHE = 'startlista-v3'
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.json', '/icon-192.png'])).then(() => self.skipWaiting()))
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.json', '/app-192.png'])).then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', (event) => {
@@ -28,11 +28,12 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Filene i /assets har unikt navn per versjon og endres aldri.
-  if (url.pathname.startsWith('/assets/')) {
+  // Filene i /assets og /fonts har unikt navn per versjon og endres aldri.
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/')) {
     event.respondWith(
       caches.match(request).then((hit) => hit || fetch(request).then((res) => {
-        if (res.ok) { const copy = res.clone(); event.waitUntil(caches.open(CACHE).then((c) => c.put(request, copy))) }
+        const page = (res.headers.get('content-type') || '').includes('text/html') // manglende fil, ikke lagre den
+        if (res.ok && !page) { const copy = res.clone(); event.waitUntil(caches.open(CACHE).then((c) => c.put(request, copy))) }
         return res
       }))
     )

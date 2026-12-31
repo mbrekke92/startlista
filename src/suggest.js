@@ -69,7 +69,7 @@ export function suggestRaces({ userId, city, today, races, entries, profiles, fo
 
 // Løpene du hadde på lista sist, som nå har fått ny dato. Her skilles halvmaraton og maraton i navnet:
 // Copenhagen Half Marathon er ikke Copenhagen Marathon.
-const sameName = (name) => fold(name).replace(/\b20\d\d\b/g, "").replace(/marathon/g, "maraton").replace(/half/g, "halv").replace(/[^a-z0-9]/g, "");
+export const sameName = (name) => fold(name).replace(/\b20\d\d\b/g, "").replace(/marathon/g, "maraton").replace(/half/g, "halv").replace(/[^a-z0-9]/g, "");
 
 export function racesAgain({ userId, today, races, entries, groupOf, hidden = [] }) {
   const byId = new Map(races.map((r) => [r.id, r]));

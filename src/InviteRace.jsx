@@ -11,7 +11,7 @@ export const nameList = (people) => people.length < 2 ? (people[0] ? name(people
 const Mark = ({ on }) => <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: "50%", flexShrink: 0, boxSizing: "border-box", border: "1px solid " + (on ? ACCENT : "rgba(255,255,255,0.38)"), background: on ? ACCENT : "transparent", display: "grid", placeItems: "center" }}>{on && <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={INK} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3.500 8.500l3 3 6-7" /></svg>}</span>;
 
 // Velg løpere, og foreslå løpet for dem. Mottakeren får det øverst på forsiden sin.
-export function InviteRace({ title, line, soldOut, suggested, find, going, invited, Avatar, onSend, onShare, onClose }) {
+export function InviteRace({ heading = "Foreslå løpet for noen", closeText, title, line, soldOut, suggested, find, going, invited, Avatar, onSend, onShare, onClose }) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -52,7 +52,7 @@ export function InviteRace({ title, line, soldOut, suggested, find, going, invit
     <div role="dialog" aria-modal="true" aria-label={"Foreslå " + title} onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(10,9,11,0.72)", display: "flex", padding: "16px 0", boxSizing: "border-box", fontFamily: FONT, color: T1 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ ...solidGlass, borderRadius: 26, padding: 20, margin: "auto", width: "min(calc(100% - 32px), 420px)", maxHeight: "100%", boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
-          <h2 style={eyebrow}>{sent ? "Forslaget er sendt" : "Foreslå løpet for noen"}</h2>
+          <h2 style={eyebrow}>{sent ? "Forslaget er sendt" : heading}</h2>
           <button aria-label="Lukk" onClick={onClose} style={{ fontSize: 14, color: T2, background: "none", border: "none", cursor: "pointer", padding: 8, margin: "-8px -8px -8px 0" }}>✕</button>
         </div>
         <div style={{ fontSize: 22, fontWeight: 500, letterSpacing: "-0.03em", lineHeight: 1.2, marginTop: 10, flexShrink: 0 }}>{title}</div>
@@ -74,6 +74,7 @@ export function InviteRace({ title, line, soldOut, suggested, find, going, invit
             </div>
             <button disabled={!picked.length || saving} onClick={send} style={{ ...primary, width: "100%", flexShrink: 0, opacity: picked.length ? 1 : 0.45, cursor: picked.length ? "pointer" : "default" }}>{saving ? "Sender..." : picked.length > 1 ? "Send til " + picked.length + " løpere" : picked.length ? "Send til " + picked[0].first_name : "Velg hvem som skal få det"}</button>
             <button onClick={onShare} style={{ ...secondary, width: "100%", marginTop: 8, flexShrink: 0 }}>Send lenke i stedet</button>
+            {closeText && <button onClick={onClose} style={{ fontFamily: FONT, fontSize: 14, color: T2, background: "none", border: "none", padding: "12px 0 0", cursor: "pointer", flexShrink: 0 }}>{closeText}</button>}
           </>
         )}
       </div>

@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from "react";
-import { supabase } from "./supabase.js";
+import { loadOverview, loadSender } from "./overview.js";
 import { matchesAll, safeUrl } from "./text.js";
 import { openGroups } from "./groups.js";
-import { invitedRace, rememberRace, raceUrl, shareLink } from "./link.js";
+import { invitedRace, rememberRace, raceUrl, shareLink, sharedBy } from "./link.js";
 import { Backdrop, FONT, ACCENT, T1, T2, T3, LINE, EDGE, glass, input, primary, secondary, eyebrow, bigNumber, OutArrow, TypeChips, RACE_TYPES } from "./theme.jsx";
 
 // Eksempelkort som viser hvordan startlista ser ut innlogget. Navnene er oppdiktet.
@@ -52,14 +52,14 @@ function Hidden({ count }) {
 }
 
 // Det første en gjest ser: ett løp, hvor mange som skal dit, og et spørsmål som bare kan besvares innenfor.
-function Teaser({ race: r, invited, onGetStarted, onNext }) {
+function Teaser({ race: r, invited, sender, onGetStarted, onNext }) {
   const year = r.date.slice(0, 4);
   const useLast = hadLast(r) && r.last_runners > r.runners;
   const count = useLast ? r.last_runners : r.runners;
   const strong = (t) => <b style={{ color: ACCENT, fontWeight: 600 }}>{t}</b>;
   return (
     <section style={{ ...glass, borderRadius: 24, padding: "24px 24px 26px", boxSizing: "border-box", width: "100%" }}>
-      <h2 style={eyebrow}>{invited ? "Noen tipset deg om" : "Hvem skal løpe"}</h2>
+      <h2 style={eyebrow}>{!invited ? "Hvem skal løpe" : !sender ? "Noen tipset deg om" : sender.going ? sender.first_name + " skal løpe. Blir du med?" : sender.first_name + " tipser deg om"}</h2>
       <div style={{ fontSize: "clamp(28px, 7.5vw, 38px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "14px 0 8px", overflowWrap: "anywhere" }}>{r.name.trim()}{invited ? "" : "?"}</div>
       <div style={{ fontSize: 14, color: T2, marginBottom: 20 }}>{[longDate(r.date), r.location.trim(), r.distance].join(" · ")}</div>
       {count > 0 && <Hidden count={count} />}
@@ -124,11 +124,12 @@ function OpenRaces({ onGetStarted, onRunners, onRaces, onDone }) {
   const [type, setType] = useState("");
   useEffect(() => {
     let gone = false;
-    supabase.rpc("public_overview").then(({ data }) => {
+    loadOverview().then((data) => {
       if (gone) return;
-      const list = openGroups((data && data.races) || []);
+      const now = new Date(), today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+      const list = openGroups(data.races.filter((r) => r.date >= today));
       setRaces(list);
-      if (data) { onRunners(data.runners); onRaces(list); }
+      onRunners(data.runners); onRaces(list);
       onDone();
     }, () => { if (!gone) { setRaces([]); onDone(); } });
     return () => { gone = true; };
@@ -197,6 +198,9 @@ export default function Landing({ onGetStarted: start }) {
   const [runners, setRunners] = useState(null);
   const [races, setPublicRaces] = useState([]);
   const [sharedId] = useState(invitedRace);
+  const [from] = useState(sharedBy);
+  const [sender, setSender] = useState(null);
+  useEffect(() => { let gone = false; if (sharedId && from) loadSender(from, sharedId).then((s) => { if (!gone) setSender(s); }); return () => { gone = true; }; }, [sharedId, from]);
   const [turn, setTurn] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const invited = races.find((r) => r.ids.includes(sharedId));
@@ -222,7 +226,7 @@ export default function Landing({ onGetStarted: start }) {
 
       <main style={wrap}>
         <div className="hero">
-          <div className="teaser">{teaser ? <Teaser key={teaser.id} race={teaser} invited={!!invited} onGetStarted={onGetStarted} onNext={!invited && teasers.length > 1 ? () => setTurn(turn + 1) : null} /> : !loaded && <div aria-hidden="true" style={{ ...glass, borderRadius: 24, height: 390 }} />}</div>
+          <div className="teaser">{teaser ? <Teaser key={teaser.id} race={teaser} invited={!!invited} sender={sender} onGetStarted={onGetStarted} onNext={!invited && teasers.length > 1 ? () => setTurn(turn + 1) : null} /> : !loaded && <div aria-hidden="true" style={{ ...glass, borderRadius: 24, height: 390 }} />}</div>
           <div>
             <h1 style={{ fontSize: "clamp(44px, 11vw, 72px)", fontWeight: 500, letterSpacing: "-0.045em", lineHeight: 1.02, margin: "0 0 22px" }}>Se hvem som skal <span style={{ color: T3 }}>løpe hva.</span></h1>
             <p style={{ fontSize: 18, color: T2, lineHeight: 1.55, margin: "0 0 32px", maxWidth: 420 }}>Din og dine løpevenners terminliste.</p>
