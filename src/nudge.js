@@ -56,8 +56,9 @@ export function alsoRun({ name, userId, today, races, entries, groupOf, max = 3 
 
 // Løp mange fra eget fylke og nabofylkene har hatt på lista det siste halvannet året
 export function popularNear({ city, userId, today, races, entries, profiles, groupOf, max = 3 }) {
-  const area = [city, ...(NEIGHBOURS[city] || [])];
-  const who = new Set(profiles.filter((p) => !p.is_private && area.includes(p.city)).map((p) => p.id));
+  // Uten fylke: det som er populært i hele landet
+  const area = city ? [city, ...(NEIGHBOURS[city] || [])] : null;
+  const who = new Set(profiles.filter((p) => !p.is_private && (!area || area.includes(p.city))).map((p) => p.id));
   return popular({ userId, today, races, entries, groupOf, who, since: 550, onlyNorway: true, min: 3, max });
 }
 

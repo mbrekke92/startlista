@@ -4,8 +4,6 @@ import { capitalizeName } from "./text.js";
 import { confirmPath } from "./link.js";
 import { Screen, FONT, ACCENT, T2, DANGER, ACCENT_SOFT, primary, secondary, input } from "./theme.jsx";
 
-const FYLKER = ["Agder", "Akershus", "Buskerud", "Finnmark", "Innlandet", "Møre og Romsdal", "Nordland", "Oslo", "Rogaland", "Telemark", "Troms", "Trøndelag", "Vestfold", "Vestland", "Østfold"];
-
 // Supabase svarer på engelsk
 const norwegian = (error) => {
   const m = (error && error.message) || "";
@@ -26,7 +24,6 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [fylke, setFylke] = useState("");
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [error, setError] = useState(notice || "");
   const [loading, setLoading] = useState(false);
@@ -53,11 +50,6 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
   };
 
   const inputStyle = input;
-  const selectStyle = {
-    ...inputStyle, appearance: "none", WebkitAppearance: "none",
-    backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23FFFFFF' fill-opacity='0.7' d='M6 8L1 3h10z'/%3E%3C/svg%3E\")",
-    backgroundRepeat: "no-repeat", backgroundPosition: "right 12px center", paddingRight: 36,
-  };
   const labelStyle = { fontFamily: FONT, fontSize: 12, fontWeight: 500, color: T2, marginBottom: 6, display: "block" };
   const hint = { fontSize: 12, color: T2, marginTop: 6 };
   const linkStyle = { fontFamily: FONT, fontSize: 13, color: T2, background: "none", border: "none", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 };
@@ -77,9 +69,9 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
     e.preventDefault();
     setError(""); setMessage("");
     if (!acceptPrivacy) { setError("Du må godta personvernerklæringen"); return; }
-    if (!firstName.trim() || !lastName.trim() || !fylke) { setError("Alle felt må fylles ut"); return; }
+    if (!firstName.trim() || !lastName.trim() ) { setError("Fyll inn både fornavn og etternavn"); return; }
     setLoading(true);
-    const { data, error: signUpError } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + confirmPath(), data: { first_name: capitalizeName(firstName), last_name: capitalizeName(lastName), city: fylke, accepted_privacy: true } } });
+    const { data, error: signUpError } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + confirmPath(), data: { first_name: capitalizeName(firstName), last_name: capitalizeName(lastName), accepted_privacy: true } } });
     setLoading(false);
     if (signUpError) { setError(norwegian(signUpError)); return; }
     // Finnes kontoen fra før, sendes det ingen e-post. Si fra, så ingen blir sittende og vente.
@@ -148,7 +140,7 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
         {brand}
         <h1 style={title}>{mode === "login" ? "Logg inn" : mode === "register" ? "Opprett konto" : "Glemt passord"}</h1>
         {mode === "forgot" && <p style={{ fontSize: 14, color: T2, lineHeight: 1.5, margin: "-10px 0 20px" }}>Skriv inn e-posten du registrerte deg med, så sender vi en lenke.</p>}
-        {mode === "register" && <p style={{ fontSize: 14, color: T2, lineHeight: 1.5, margin: "-10px 0 20px" }}>{race ? <>Gratis. Etterpå går du rett til <strong style={{ color: "#fff", fontWeight: 600 }}>{race}</strong>.</> : "Gratis, og tar under ett minutt."}</p>}
+        {mode === "register" && <p style={{ fontSize: 14, color: T2, lineHeight: 1.5, margin: "-10px 0 20px" }}>{race ? <>Gratis. Etterpå går du rett til <strong style={{ color: "#fff", fontWeight: 600 }}>{race}</strong>.</> : "Gratis. Resten fyller du inn når du er inne."}</p>}
 
         <form onSubmit={mode === "forgot" ? handleForgotPassword : mode === "login" ? handleLogin : handleRegister} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {mode === "register" && (
@@ -163,21 +155,13 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
                   <input id="etternavn" type="text" autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} style={inputStyle} required />
                 </div>
               </div>
-              <div>
-                <label htmlFor="fylke" style={labelStyle}>Fylke</label>
-                <select id="fylke" value={fylke} onChange={(e) => setFylke(e.target.value)} style={selectStyle} required>
-                  <option value="">Velg fylke</option>
-                  {FYLKER.map((f) => <option key={f} value={f}>{f}</option>)}
-                </select>
-                <div style={hint}>Så du finner løpere i nærheten.</div>
-              </div>
             </>
           )}
 
           <div>
             <label htmlFor="epost" style={labelStyle}>E-post</label>
             <input id="epost" type="email" name="email" autoComplete="username" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} style={inputStyle} required />
-            {mode === "register" && <div style={hint}>Til innlogging og viktige meldinger. Vises aldri for andre.</div>}
+            {mode === "register" && <div style={hint}>Vises aldri for andre.</div>}
           </div>
 
           {mode !== "forgot" && (
@@ -194,7 +178,7 @@ export default function Auth({ initialMode = "login", race, notice, onBack }) {
           {mode === "register" && (
             <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: T2, cursor: "pointer" }}>
               <input type="checkbox" checked={acceptPrivacy} onChange={(e) => setAcceptPrivacy(e.target.checked)} style={{ marginTop: 2 }} />
-              <span>Jeg godtar <a href="/personvern" target="_blank" style={{ color: ACCENT }}>personvernerklæringen</a></span>
+              <span style={{ lineHeight: 1.5 }}>Jeg godtar <a href="/personvern" target="_blank" style={{ color: ACCENT }}>personvernerklæringen</a>, og at navnet og løpene mine er synlige for andre innloggede.</span>
             </label>
           )}
 

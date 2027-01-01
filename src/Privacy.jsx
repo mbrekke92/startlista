@@ -11,7 +11,7 @@ export default function Privacy({ onBack }) {
         </div>
       <div style={{ ...glass, borderRadius: 24, padding: "28px 24px 32px" }}>
         <h1 style={{ fontSize: 30, fontWeight: 500, letterSpacing: "-0.03em", margin: "0 0 8px" }}>Personvernerklæring</h1>
-        <div style={{ fontSize: 12, color: T2, marginBottom: 32 }}>Sist oppdatert: desember 2026</div>
+        <div style={{ fontSize: 12, color: T2, marginBottom: 32 }}>Sist oppdatert: januar 2027</div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
           <section>
@@ -25,7 +25,7 @@ export default function Privacy({ onBack }) {
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Hvilke opplysninger vi samler inn</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Ved registrering: fornavn, etternavn, e-postadresse og fylke. Gjennom bruk av tjenesten: løp du legger til (løpsnavn, dato, distanse, sted), tidsmål og sluttider, løpsrapporter, gjetninger på andres tider, hvem du følger, løp du foreslår for andre og svaret du gir på slike forslag, rapporter om feil i løpsinformasjon og tilbakemeldinger du sender oss. Vi lagrer også når du godtok denne erklæringen, når du sist endret profilen og når du sist var innlogget.
+              Ved registrering: fornavn, etternavn og e-postadresse. Fylke er frivillig, og kan legges inn når du er logget inn. Gjennom bruk av tjenesten: løp du legger til (løpsnavn, dato, distanse, sted), tidsmål og sluttider, løpsrapporter, gjetninger på andres tider, hvem du følger, løp du inviterer andre til og svaret du gir på slike invitasjoner, rapporter om feil i løpsinformasjon og tilbakemeldinger du sender oss. Vi lagrer også når du godtok denne erklæringen, når du sist endret profilen og når du sist var innlogget.
             </p>
           </section>
 
@@ -39,7 +39,7 @@ export default function Privacy({ onBack }) {
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px" }}>Frivillighet</h2>
             <p style={{ fontSize: 14, color: T2, lineHeight: 1.7, margin: 0 }}>
-              Det er frivillig å registrere seg på startlista.no. Fornavn, etternavn, e-post og fylke er nødvendig for å opprette en konto. Uten disse opplysningene kan vi ikke tilby tjenesten.
+              Det er frivillig å registrere seg på startlista.no. Fornavn, etternavn og e-post er nødvendig for å opprette en konto. Uten disse opplysningene kan vi ikke tilby tjenesten. Fylke er frivillig.
             </p>
           </section>
 

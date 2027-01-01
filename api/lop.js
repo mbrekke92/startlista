@@ -12,7 +12,7 @@ const get = (url, options) => fetch(url, { headers, ...options }).then((r) => (r
 
 module.exports = async (req, res) => {
   const id = String(first(req.query && req.query.id) || ''), code = String(first(req.query && req.query.fra) || '')
-  let title = 'startlista: se hvem som skal løpe hva', text = 'Se hvem som skal løpe hva. Finn løpet ditt, og noen å dra sammen med.', url = SITE
+  let title = 'startlista.no – Hva er ditt neste løp?', text = 'Finn løpet ditt, og legg det på lista.', url = SITE
   if (/^\d{1,12}$/.test(id)) {
     const [races, sender] = await Promise.all([
       get(`${SUPABASE_URL}/rest/v1/races?id=eq.${id}&select=name,date`),
@@ -23,7 +23,7 @@ module.exports = async (req, res) => {
       const [y, m, d] = race.date.split('-').map(Number)
       const past = race.date < new Date().toISOString().slice(0, 10)
       title = `${race.name.trim()}, ${d}. ${MONTHS[m - 1]} ${y}`
-      text = past ? 'Se hvem som løp.' : sender && sender.first_name ? (sender.going ? `${sender.first_name} skal løpe. Blir du med?` : `${sender.first_name} tipser deg om dette løpet.`) : 'Skal du løpe? Se hvem andre som skal dit.'
+      text = past ? 'Var du med? Legg det på lista di.' : sender && sender.first_name ? (sender.going ? `Bli med ${sender.first_name}, så ser dere hverandre på lista.` : `${sender.first_name} tipser deg om dette løpet.`) : 'Legg det på lista di, og se hvor mange andre som skal dit.'
       url = `${SITE}/lop/${id}${sender ? '?fra=' + code : ''}`
     }
   }

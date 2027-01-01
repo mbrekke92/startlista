@@ -28,7 +28,7 @@ function ShareButton({ race, style }) {
   const share = async () => {
     const ok = race
       ? await shareLink("Skal du løpe " + race.name.trim() + " " + longDate(race.date) + "? Se hvem andre som skal dit:", raceUrl(race.id))
-      : await shareLink("Hva er ditt neste løp? Se hvem som skal løpe hva på startlista:", "https://www.startlista.no");
+      : await shareLink("Bli med på startlista, så ser vi hverandres løp:", "https://www.startlista.no");
     if (ok) { setCopied(true); setTimeout(() => setCopied(false), 2500); }
   };
   return (
@@ -259,7 +259,7 @@ export default function Landing({ onGetStarted: start }) {
         <div style={{ padding: "8px 0 88px" }}>
           <h2 style={{ fontSize: "clamp(30px, 7vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", lineHeight: 1.1, margin: "0 0 26px" }}>Tre steg. <span style={{ color: T3 }}>Ett minutt.</span></h2>
           <div className="steps">
-            {[["Opprett profil", "Navn, fylke, e-post og passord. Ikke noe mer."], ["Legg til løp", "Søk i listen, eller legg til egne."], ["Følg venner", "Se hva de planlegger, og hvilke mål de har."]].map(([t, d], i) => (
+            {[["Opprett profil", "Navn, e-post og passord. Ikke noe mer."], ["Legg til løp", "Søk i listen, eller legg til egne."], ["Følg venner", "Se hva de planlegger, og hvilke mål de har."]].map(([t, d], i) => (
               <section key={t} style={{ ...glass, borderRadius: 22, padding: "20px 22px 24px" }}>
                 <div style={{ ...bigNumber, fontSize: 44, marginBottom: 22 }}>{i + 1}</div>
                 <h3 style={{ fontSize: 17, fontWeight: 600, margin: "0 0 6px" }}>{t}</h3>
