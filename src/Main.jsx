@@ -1477,13 +1477,12 @@ export default function Main({ session }) {
             var ps = entriesOf(id).filter(function(e) { return e.user_id !== userId; }).map(function(e) { return profiles.find(function(p) { return p.id === e.user_id; }); }).filter(Boolean);
             return ps.sort(function(a, b) { return followingIds.includes(b.id) - followingIds.includes(a.id); });
           };
-          // Denne uken eller helgen. Skjer det ingenting, vises det neste på lista.
+          // Denne uken eller helgen. Skjer det ingenting, vises ikke kortet.
           var sunday = localDay(new Date(new Date().setDate(new Date().getDate() + (7 - (new Date().getDay() || 7)))));
           var saturday = localDay(new Date(new Date().setDate(new Date().getDate() + (6 - (new Date().getDay() || 7)))));
           var thisWeek = ahead.filter(function(x) { return x.date <= sunday; });
-          var nextUp = ahead.filter(function(x) { return x.date > sunday; });
-          var week = thisWeek.length ? thisWeek : nextUp.filter(function(x) { return daysFrom(nextUp[0].date, x.date) <= 1; });
-          var weekTitle = !thisWeek.length ? "Neste på lista" : thisWeek[0].date >= saturday ? "Denne helgen" : "Denne uken";
+          var week = thisWeek;
+          var weekTitle = week.length && week[0].date >= saturday ? "Denne helgen" : "Denne uken";
           var weekShown = weekAll ? week : week.slice(0, 4);
           var inWeek = function(x) { return week.some(function(y) { return y.id === x.id; }); };
           var withOthers = ahead.filter(function(x) { return !(showHero && sameRace(x, hero.race)) && !inWeek(x); }).map(function(x) { return { race: x, people: runnersIn(x.id) }; }).filter(function(x) { return x.people.length; });
@@ -1636,18 +1635,17 @@ export default function Main({ session }) {
 
               <div className="cols">
                 <div className="col">
-                  {showHero && countdownPanel(hero.race, hero.isOwn ? "Neste løp" : "Neste blant dem du følger", heroGoal, heroFriends, entriesOf(hero.race.id).length + " påmeldt" + (heroFriends.length ? " · " + heroFriends.length + " du følger" : ""), "o1")}
                   {week.length > 0 && panel(weekTitle, null, <div>
                     {weekShown.map(function(x, i) { var ps = runnersIn(x.id); return raceRow(x, ps.length ? <AvStack participants={ps} /> : null, null, i === weekShown.length - 1); })}
                     {week.length > weekShown.length && more("Vis alle (" + week.length + ")", function() { setWeekAll(true); })}
-                  </div>, "o2")}
+                  </div>, "o3")}
                   {withOthers.length > 0 && panel("Dette skal andre løpe", null, <div>
                     {byFollowed.length > 0 && <div style={{ fontSize: 13, fontWeight: 600, margin: "2px 0 4px" }}>Dem du følger</div>}
                     {othersShown[0].map(othersRow)}
                     {byRest.length > 0 && byFollowed.length > 0 && <div style={{ fontSize: 13, fontWeight: 600, margin: "18px 0 4px" }}>Andre på startlista</div>}
                     {othersShown[1].map(othersRow)}
                     {!showAllRaces && withOthers.length > othersShown[0].length + othersShown[1].length && more("Se alle (" + withOthers.length + ")", function() { setShowAllRaces(true); })}
-                  </div>, "o3")}
+                  </div>, "o1")}
                   {allAhead.length > 0 && panel("Kommende løp", null, <div>
                     {types.length > 1 && <TypeChips types={types} value={typeFilter} onChange={function(v) { setTypeFilter(v); setAheadLimit(6); }} />}
                     {(allAhead.length > 6 || filtering) && <div style={{ display: "flex", gap: 8, margin: "2px 0 8px" }}>
@@ -1661,14 +1659,15 @@ export default function Main({ session }) {
                       {matching.length > aheadLimit && <button onClick={function() { setAheadLimit(aheadLimit + 20); }} style={pill(false, false)}>Vis flere ({matching.length - aheadLimit})</button>}
                       <button onClick={focusSearch} style={pill(false, false)}>Søk etter løp</button>
                     </div>
-                  </div>, "o5")}
+                  </div>, "o4")}
                   {sug.length > 0 && panel("Forslag til løp", null, <div>{sug.map(function(x, i) {
                     var right = !hasRaces ? <button onClick={function(e) { e.stopPropagation(); addRaceToMyList(x.race.id); }} aria-label={"Legg til " + x.race.name} style={{ ...pill(false, true), flexShrink: 0 }}>Legg til</button> : x.total > 0 ? countLabel(x.total) : <span aria-hidden="true" style={{ color: T3 }}>›</span>;
                     return raceRow(x.race, right, displayDistance(x.race.distance) + " · " + suggestionReason(x), i === sug.length - 1);
                   })}</div>, showHero || withOthers.length || week.length ? "o8" : "o1")}
                 </div>
                 <div className="col">
-                  {seasonPanel("o4")}
+                  {showHero && countdownPanel(hero.race, hero.isOwn ? "Neste løp" : "Neste blant dem du følger", heroGoal, heroFriends, entriesOf(hero.race.id).length + " påmeldt" + (heroFriends.length ? " · " + heroFriends.length + " du følger" : ""), "o2")}
+                  {seasonPanel("o5")}
                   {knownPeople.length > 0 && panel("Løpere du kanskje kjenner", null, <div>{knownPeople.map(function(x) { return personRow(x.profile, x.reason); })}{more("Finn flere løpere", function() { goPeople(); })}</div>, "o6")}
                   {top.length >= 3 && panel("Mest fulgt", null, <div>
                     {(showAllTopRunners ? top : top.slice(0, 3)).map(function(p) { return personRow(p, p.city || ""); })}
